@@ -633,30 +633,38 @@ internal static class Tests {
             using(var clock=new Layer(desk,Widget.Clock))
             using(var moon=new Layer(desk,Widget.Moon))
             using(var dock=new Layer(desk,Widget.Dock)){
-                clock.Layout(parent.Handle);dock.Layout(parent.Handle);moon.Layout(parent.Handle);
+                // A small desktop can shrink the entire group to fit. Test wheel
+                // independence with ample space; CheckDisplays covers tight layouts.
+                Action layout=delegate{
+                    var plan=new WidgetLayout(prefs,new Rectangle(0,0,1920,1080),96,0);
+                    clock.Layout(parent.Handle,plan);
+                    dock.Layout(parent.Handle,plan);
+                    moon.Layout(parent.Handle,plan);
+                };
+                layout();
                 var startMoon=WindowSize(moon);
-                panel.TestClick(622,126);clock.Layout(parent.Handle);
+                panel.TestClick(622,126);layout();
                 Require(!prefs.Clock&&prefs.Moon&&clock.Handle==IntPtr.Zero&&moon.Handle!=IntPtr.Zero,"clock off alone");
-                panel.TestClick(622,209);moon.Layout(parent.Handle);
-                panel.TestClick(622,266);dock.Layout(parent.Handle);
+                panel.TestClick(622,209);layout();
+                panel.TestClick(622,266);layout();
                 Require(!prefs.Clock&&!prefs.Moon&&moon.Handle==IntPtr.Zero&&dock.Enabled&&dock.Handle!=IntPtr.Zero,"dock remains visible");
-                panel.TestClick(622,126);clock.Layout(parent.Handle);
+                panel.TestClick(622,126);layout();
                 Require(prefs.Clock&&!prefs.Moon&&clock.Handle!=IntPtr.Zero,"moon off alone");
-                panel.TestClick(622,209);moon.Layout(parent.Handle);
+                panel.TestClick(622,209);layout();
                 Require(moon.Handle!=IntPtr.Zero&&clock.Handle!=IntPtr.Zero&&dock.Handle!=IntPtr.Zero,"all widgets on");
                 var startClock=WindowSize(clock);var startDock=WindowSize(dock);
                 Win.SendMessage(dock.Handle,0x20A,(IntPtr)((120<<16)|8),IntPtr.Zero);
-                clock.Layout(parent.Handle);dock.Layout(parent.Handle);
+                layout();
                 var enlarged=WindowSize(dock);
                 Require(prefs.DockZoom==110&&prefs.ClockZoom==100&&enlarged.Height>startDock.Height&&
                         WindowSize(clock)==startClock,"Ctrl+wheel only resizes dock");
                 Win.SendMessage(clock.Handle,0x20A,(IntPtr)((-120<<16)|8),IntPtr.Zero);
-                clock.Layout(parent.Handle);dock.Layout(parent.Handle);
+                layout();
                 var reduced=WindowSize(clock);
                 Require(prefs.ClockZoom==90&&prefs.DockZoom==110&&reduced.Width<startClock.Width&&
                         WindowSize(dock)==enlarged,"Ctrl+wheel only resizes clock");
                 Win.SendMessage(moon.Handle,0x20A,(IntPtr)((120<<16)|8),IntPtr.Zero);
-                moon.Layout(parent.Handle);
+                layout();
                 Require(prefs.MoonZoom==110&&WindowSize(moon).Width>startMoon.Width&&WindowSize(dock)==enlarged&&WindowSize(clock)==reduced,"moon wheel independent");
                 File.WriteAllText(Path.Combine(Dir,"widget-scale.txt"),
                     "PASS: clock / dock\r\n100% / 100%  "+startClock+" / "+startDock+
