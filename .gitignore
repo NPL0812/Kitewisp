@@ -1,0 +1,40 @@
+# 本机配置、原子保存临时文件、错误日志和 Windows 快捷方式
+Kite.ini
+Kite.ini.*.tmp
+*.tmp
+*.log
+*.lnk
+.env
+.env.*
+*.pfx
+*.p12
+*.key
+*.pem
+*.zip
+*.7z
+*.rar
+
+# 编译产物与原地升级暂存文件
+*.exe
+*.bak
+*.pdb
+*.dmp
+/dist/
+
+# 本地与第三方壁纸资源、导入副本及视频提取缓存
+/Wallpapers/
+
+# 公开隔离验证脚本和对应源文件。其余旧工具、测量数据和报告保留在本机。
+/verify/*
+!/verify/Test-WallpaperLogin.ps1
+!/verify/AllWallpaperLogin.cs
+!/verify/ResumeCheck.cs
+!/verify/DisplayStressCheck.cs
+!/verify/PerformanceReview.cs
+
+# 编辑器与系统缓存
+.idea/
+.vs/
+.vscode/
+Thumbs.db
+Desktop.ini
