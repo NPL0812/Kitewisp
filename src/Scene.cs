@@ -163,8 +163,9 @@ internal sealed class Scene : IDisposable {
         try{Check(bits.Stride>0);upload(bits.Scan0,w,h,bits.Stride);}
         finally{src.UnlockBits(bits);}
     }
-    internal void UploadMasks(Action<IntPtr,int,int,int> upload){
-        // Interleave the four channels one row at a time. The upload callback
+    internal int MaskChannels {get{return Passes.Count<=1?1:Passes.Count==2?2:4;}}
+    internal void UploadMasks(Action<IntPtr,int,int,int> upload,bool compact=false){
+        // Interleave only the required channels one row at a time. The upload callback
         // consumes the native bitmap synchronously; nothing retains its pointer.
         var channels=new MaskChannel[Passes.Count];
         try{
@@ -178,16 +179,16 @@ internal sealed class Scene : IDisposable {
                 Check((packed==1&&raw==size)||(packed==0&&n==size));
                 channels[i]=new MaskChannel(Slice(n),packed==1);
             }
-            int stride=checked(MaskWidth*4);
+            int step=compact?MaskChannels:4,stride=checked(MaskWidth*step);
             var row=new byte[stride];
             for(int i=0;i<channels.Length;i++)
-                if(channels[i]==null)for(int j=i;j<stride;j+=4)row[j]=255;
+                if(channels[i]==null)for(int j=i;j<stride;j+=step)row[j]=255;
             IntPtr pixels=Marshal.AllocHGlobal(checked(stride*MaskHeight));
             try{
                 for(int y=0;y<MaskHeight;y++){
                     for(int i=0;i<channels.Length;i++){
                         var mask=channels[i];
-                        if(mask!=null)for(int j=i;j<stride;j+=4)row[j]=mask.Next();
+                        if(mask!=null)for(int j=i;j<stride;j+=step)row[j]=mask.Next();
                     }
                     Marshal.Copy(row,0,IntPtr.Add(pixels,stride*y),stride);
                 }

@@ -889,7 +889,16 @@ internal static class Tests {
             foreach(var e in entries)w.Write(e.Item2);
         }
     }
+    static void CheckMetadata(){
+        var obj=JsonFields.Parse("{\"title\":\"星空\\u0026海\",\"workshopid\":3663578058,\"values\":[true,null,{},[]],\"gain\":{\"value\":1.25e-2},\"a b\":\"月\"}");
+        var values=obj.ListOf("values");
+        Require(obj.Str("title")=="星空&海"&&obj.Str("a b")=="月"&&Convert.ToString(obj.Get("workshopid"))=="3663578058","project names and large IDs");
+        Require(values.Length==4&&Object.Equals(values[0],true)&&values[1]==null&&values[2]!=null&&
+            ((object[])values[3]).Length==0&&obj.Number("gain")==.0125f,"nested scene values");
+        Require(JsonFields.Parse("{'title':'legacy'}").Str("title")=="legacy","legacy project parser fallback");
+    }
     static void CheckScene(){
+        CheckMetadata();
         // Never create or delete a directory in the user's wallpaper library.
         string file=Path.Combine(Dir,"scene-check-"+Guid.NewGuid().ToString("N")+".pkg");
         bool created=false;
@@ -902,6 +911,12 @@ internal static class Tests {
                 Require(scene.Passes.Count==3,"sway passes");
                 scene.UploadMasks((ptr,w,h,row)=>Require(ptr!=IntPtr.Zero&&w==16&&h==16&&row==w*4,"masks"));
                 scene.ImageLevel(1,(addr,w,h,row)=>Require(w==32&&h==16&&row>=4*w,"native image"));
+                scene.Passes.RemoveAt(2);
+                scene.Passes[1].Texture=null;
+                scene.UploadMasks((ptr,w,h,row)=>Require(row==2*w&&System.Runtime.InteropServices.Marshal.ReadByte(ptr,0)==0&&
+                    System.Runtime.InteropServices.Marshal.ReadByte(ptr,row*h-1)==255,"two-channel mask and unmasked pass"),true);
+                scene.Passes.RemoveAt(1);
+                scene.UploadMasks((ptr,w,h,row)=>Require(row==w,"one-channel mask"),true);
             }
         }finally{if(created)File.Delete(file);}
     }
@@ -1054,7 +1069,7 @@ internal static class Tests {
             File.WriteAllText(Path.Combine(Dir,"checks.txt"),
                 "Passed: update settings, opt out, daily throttle, stable versions, HTTPS redirects, bounded transfer, cancellation, signed manifest and tampering.\r\n"+
                 "Passed: "+Brand.Name+" "+Brand.Version+" "+Brand.License+" embedded license.\r\n"+
-                "Passed: isolated test scene, first launch without auto-selection, missing wallpaper startup, disabled notices and preference retention.\r\n"+
+                "Passed: metadata reader and legacy fallback, compact mask channels, isolated test scene, first launch without auto-selection, missing wallpaper startup, disabled notices and preference retention.\r\n"+
                 "Passed: Kitewisp product, main window, settings version link, About, wallpaper gallery and startup shortcut.\r\n"+
                 "Passed: reuse active gallery covers, bounded off-page previews, release on idle, explicit refresh.\r\n"+
                 "Passed: initial Shift+Tab selects the last control, consecutive reverse navigation with Enter and Space.\r\n"+

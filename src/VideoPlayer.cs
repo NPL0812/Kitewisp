@@ -52,7 +52,34 @@ internal sealed class VideoPlayer : IDisposable {
     Area output;
     internal int Width,Height;
     internal long Time;
-    internal VideoPlayer(IntPtr device,string file){
+    [DllImport("shlwapi.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern int SHCreateStreamOnFileEx(string path,uint mode,uint attrs,int create,IntPtr template,out IntPtr stream);
+    [DllImport("mfplat.dll")]static extern int MFCreateMFByteStreamOnStreamEx(IntPtr source,out IntPtr stream);
+    delegate int MakeStream(IntPtr factory,out IntPtr result);
+    delegate int Region(IntPtr stream,IntPtr source,long offset,long length);
+    delegate int ByteSource(IntPtr engine,IntPtr stream,[MarshalAs(UnmanagedType.BStr)]string url);
+    // IWICStream::InitializeFromIStreamRegion exposes just the MP4 as a
+    // seekable native IStream. Media Foundation owns the byte stream after
+    // SetSourceFromByteStream. No full-size managed buffer or extracted file.
+    static void EmbeddedSource(IntPtr engine,string path,long offset,long length){
+        IntPtr factory=IntPtr.Zero,input=IntPtr.Zero,region=IntPtr.Zero,bytes=IntPtr.Zero,extended=IntPtr.Zero;
+        try{
+            Guid cls=new Guid("cacaf262-9370-4615-a13b-9f5539da4c0a");
+            Guid iid=new Guid("ec5ec8a9-c395-4314-9c77-54d7a935ff70");
+            Check(CoCreateInstance(ref cls,IntPtr.Zero,1,ref iid,out factory));
+            Check(SHCreateStreamOnFileEx(path,0x20,0,0,IntPtr.Zero,out input));
+            if(offset<0||length<=0||offset>new FileInfo(path).Length-length)throw new InvalidDataException("无效的视频范围。");
+            Check(Method<MakeStream>(factory,14)(factory,out region));
+            Check(Method<Region>(region,17)(region,input,offset,length));
+            Check(MFCreateMFByteStreamOnStreamEx(region,out bytes));
+            Guid ex=new Guid("83015EAD-B1E6-40D0-A98A-37145FFE1AD1");
+            Check(Marshal.QueryInterface(engine,ref ex,out extended));
+            Check(Method<ByteSource>(extended,45)(extended,bytes,"embedded.mp4"));
+        }finally{
+            Release(ref extended);Release(ref bytes);Release(ref region);Release(ref input);Release(ref factory);
+        }
+    }
+    internal VideoPlayer(IntPtr device,string file,long offset=0,long length=0){
         if(!File.Exists(file)||new Uri(file).IsUnc)throw new FileNotFoundException("未找到本地视频。",file);
         IntPtr mt=IntPtr.Zero,attr=IntPtr.Zero,factory=IntPtr.Zero,notify=IntPtr.Zero;
         try {
@@ -86,7 +113,8 @@ internal sealed class VideoPlayer : IDisposable {
             tick=Method<Tick>(engine,44); transfer=Method<Transfer>(engine,43);
             // SetSource accepts an absolute Unicode Windows path. Percent-encoding
             // non-ASCII names makes Media Foundation search for a different file.
-            Check(Method<Source>(engine,6)(engine,file));
+            if(length>0)EmbeddedSource(engine,file,offset,length);
+            else Check(Method<Source>(engine,6)(engine,file));
             Check(Method<Simple>(engine,32)(engine));
         }catch{Dispose();throw;}
         finally{Release(ref factory);Release(ref attr);Release(ref notify);Release(ref mt);}

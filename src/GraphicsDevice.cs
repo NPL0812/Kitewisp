@@ -28,7 +28,10 @@ internal sealed class GraphicsDevice : IDisposable {
     [StructLayout(LayoutKind.Sequential)] struct Region {public float x,y,w,h,near,far;}
     [StructLayout(LayoutKind.Sequential)] struct Mapped {public IntPtr bytes;public int pitch,size;}
     [DllImport("d3d11.dll")] static extern int D3D11CreateDeviceAndSwapChain(IntPtr adapter,int driver,IntPtr software,uint flags,IntPtr levels,uint count,uint sdk,ref Swap desc,out IntPtr chain,out IntPtr device,out int level,out IntPtr context);
-    [DllImport("d3dcompiler_47.dll",CharSet=CharSet.Ansi)] static extern int D3DCompile(byte[] src,UIntPtr size,string source,IntPtr defines,IntPtr include,string entry,string target,uint flags,uint more,out IntPtr code,out IntPtr errors);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr LoadLibraryEx(string file,IntPtr reserved,uint flags);
+    [DllImport("kernel32.dll",CharSet=CharSet.Ansi,ExactSpelling=true,SetLastError=true)] static extern IntPtr GetProcAddress(IntPtr module,string name);
+    [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
+    delegate int Compile(byte[] src,UIntPtr size,string source,IntPtr defines,IntPtr include,string entry,string target,uint flags,uint more,out IntPtr code,out IntPtr errors);
     delegate int Adapter(IntPtr device,out IntPtr adapter);
     delegate int Parent(IntPtr adapter,ref Guid id,out IntPtr factory);
     delegate int NewChain(IntPtr factory,IntPtr device,ref Swap config,out IntPtr chain);
@@ -92,7 +95,7 @@ internal sealed class GraphicsDevice : IDisposable {
     internal double NextImageTime {get{return raster.NextImageTime;}}
     internal bool IsVideo {get{return video!=null;}}
     internal void PauseVideo(bool state){if(video!=null)video.Pause(state);}
-    internal GraphicsDevice(IntPtr hwnd,int w,int h,string project,bool movie=false,bool rasterSource=false,Output[] extra=null) {
+    internal GraphicsDevice(IntPtr hwnd,int w,int h,string project,bool movie=false,bool rasterSource=false,Output[] extra=null,long offset=0,long length=0) {
         width=w;height=h;
         displays=new Display[1+(extra==null?0:extra.Length)];
         try {
@@ -107,7 +110,7 @@ internal sealed class GraphicsDevice : IDisposable {
             displays[0]=Register(chain,w,h);
             if(displays.Length>1)AddDisplays(extra,desc);
             if(movie){
-                video=new VideoPlayer(dx,project);
+                video=new VideoPlayer(dx,project,offset,length);
                 return;
             }
             if(rasterSource){PreparePipeline(null);LoadRaster(project);}
@@ -162,7 +165,16 @@ internal sealed class GraphicsDevice : IDisposable {
             scene==null?(IsVideo?2:1):0,scene==null?0:scene.Passes.Count,
             scene!=null&&scene.Bloom>0?1:0);
         byte[] code=Encoding.UTF8.GetBytes(options+source);
-        Shader(code,true);Shader(code,false);
+        // Release the compiler and its private heap before decoding any texture.
+        const uint SearchSystem32=0x800;
+        IntPtr compiler=LoadLibraryEx("d3dcompiler_47.dll",IntPtr.Zero,SearchSystem32);
+        if(compiler==IntPtr.Zero)throw new System.ComponentModel.Win32Exception();
+        try{
+            IntPtr entry=GetProcAddress(compiler,"D3DCompile");
+            if(entry==IntPtr.Zero)throw new System.ComponentModel.Win32Exception();
+            var compile=(Compile)Marshal.GetDelegateForFunctionPointer(entry,typeof(Compile));
+            Shader(compile,code,true);Shader(compile,code,false);
+        }finally{FreeLibrary(compiler);}
         IntPtr sampler;
         var description=new Sampler {filter=0x15,u=3,v=3,w=3,maxAniso=1,compare=1,maxLod=1000};
         Ok(Call<NewSampler>(dx,23)(dx,ref description,out sampler));objects.Push(sampler);
@@ -173,9 +185,9 @@ internal sealed class GraphicsDevice : IDisposable {
         update=Call<Update>(ctx,48);
         draw=Call<Draw>(ctx,13);
     }
-    void Shader(byte[] bytes,bool vertex) {
+    void Shader(Compile compile,byte[] bytes,bool vertex) {
         IntPtr code,error;
-        int hr=D3DCompile(bytes,(UIntPtr)bytes.Length,null,IntPtr.Zero,IntPtr.Zero,vertex?"VS":"PS",vertex?"vs_4_0":"ps_4_0",0x8000,0,out code,out error);
+        int hr=compile(bytes,(UIntPtr)bytes.Length,null,IntPtr.Zero,IntPtr.Zero,vertex?"VS":"PS",vertex?"vs_4_0":"ps_4_0",0x8000,0,out code,out error);
         try {
             if(hr<0&&error!=IntPtr.Zero) throw new InvalidOperationException(Marshal.PtrToStringAnsi(Call<GetData>(error,3)(error)));
             Ok(hr);
@@ -257,7 +269,9 @@ internal sealed class GraphicsDevice : IDisposable {
             else scene.ImageLevel(scene.Levels-1,(ptr,w,h,row)=>{views[3]=TextureView(ptr,w,h,row,87);});
         }
         if(scene.Passes.Count>0){
-            scene.UploadMasks((ptr,w,h,row)=>views[1]=TextureView(ptr,w,h,row,28));
+            // R8, RG8 or RGBA8 UNORM. The shader only samples active passes.
+            int format=scene.MaskChannels==1?61:scene.MaskChannels==2?49:28;
+            scene.UploadMasks((ptr,w,h,row)=>views[1]=TextureView(ptr,w,h,row,format),true);
             var noise=new byte[256*256];new Random(366357).NextBytes(noise);
             views[2]=TextureView(noise,256,256,256,61);
         }

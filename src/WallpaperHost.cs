@@ -35,6 +35,8 @@ internal sealed class WallpaperHost : NativeWindow,IDisposable {
     }
     Mirror[] mirrors;
     bool primaryOnly,missingDisplay;
+    bool useFileFallback;
+    long videoOffset,videoLength;
     readonly DesktopSurface desktop;
     WallpaperTarget layout;
     readonly Stopwatch timer=Stopwatch.StartNew();
@@ -117,11 +119,17 @@ internal sealed class WallpaperHost : NativeWindow,IDisposable {
         Win.Redirect(Handle,255);
         string source=media;
         if(mode==Format.Embedded)using(var scene=new Scene(media)){
-            // Do not retry a partial, potentially large cache write in the
-            // graphics-device recovery loop (e.g. a full or read-only volume).
-            try{source=scene.CacheVideo();}
-            catch(IOException ex){Log.Error(ex);closed=true;return false;}
-            catch(UnauthorizedAccessException ex){Log.Error(ex);closed=true;return false;}
+            if(scene.VideoLength<=0)throw new InvalidDataException("场景内的视频已更改。");
+            if(!useFileFallback){
+                videoOffset=scene.VideoOffset;videoLength=scene.VideoLength;
+            }else{
+                // Some Windows codecs only accept a normal file. Use the old
+                // extraction path once, never loop on an unwritable volume.
+                videoOffset=videoLength=0;
+                try{source=scene.CacheVideo();}
+                catch(IOException ex){Log.Error(ex);closed=true;return false;}
+                catch(UnauthorizedAccessException ex){Log.Error(ex);closed=true;return false;}
+            }
         }
         mirrors=new Mirror[displays.Count-1];
         for(int i=0;i<mirrors.Length;i++)mirrors[i]=new Mirror(displays[i+1]);
@@ -149,7 +157,7 @@ internal sealed class WallpaperHost : NativeWindow,IDisposable {
             if(stop.WaitOne(0)||!Win.Running(parent)){closed=true;return false;}
             device.Frame((float)motionTime,null);
             if(device.FrameCount>0)break;
-            if(preload.ElapsedMilliseconds>8500)throw new InvalidDataException("视频首帧解码超时。");
+            if(preload.ElapsedMilliseconds>(videoLength>0?4000:8500))throw new InvalidDataException("视频首帧解码超时。");
             stop.WaitOne(8);
         }while(true);
         // Decoding the first frame can take longer than Explorer's startup.
@@ -162,7 +170,7 @@ internal sealed class WallpaperHost : NativeWindow,IDisposable {
     }
     GraphicsDevice CreateRenderer(string source,GraphicsDevice.Output[] extra){
         return new GraphicsDevice(Handle,screen.Width,screen.Height,source,mode==Format.Video||mode==Format.Embedded,
-            mode==Format.Still||mode==Format.Animated,extra);
+            mode==Format.Still||mode==Format.Animated,extra,videoOffset,videoLength);
     }
     bool PlaceAll(WallpaperTarget target,bool force){
         if(!desktop.Place(target,Handle,screen,force))return false;
@@ -266,6 +274,14 @@ internal sealed class WallpaperHost : NativeWindow,IDisposable {
                 bool shellLost=worker!=Z&&(!Win.IsWindow(worker)||!Win.IsWindow(Handle));
                 Detach();paused=false;
                 if(shellLost){waiting.Set();stop.WaitOne(400);continue;}
+                // Both synchronous stream rejection and delayed decoder
+                // errors must retry through the file-based player.
+                if(mode==Format.Embedded&&!useFileFallback&&videoLength>0&&
+                   (ex is ExternalException||ex is InvalidDataException||ex is IOException||
+                    ex is NotSupportedException||ex is ArgumentException||ex is EntryPointNotFoundException||
+                    ex is UnauthorizedAccessException||ex is InvalidCastException)){
+                    useFileFallback=true;nextCheck=0;continue;
+                }
                 Log.Error(ex);
                 if(++failures>=3)break;
                 stop.WaitOne(700);

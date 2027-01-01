@@ -7,7 +7,7 @@ $release='Kitewisp.exe'
 $name=$release
 if($Stage){$name='Kitewisp.next.exe'}
 New-Item -Path 'verify' -ItemType Directory -Force | Out-Null
-$compilerOptions=@('/nologo','/target:winexe','/platform:x64','/codepage:65001','/optimize+','/win32manifest:src\app.manifest','/resource:src\Wallpaper.hlsl,Kite.Wallpaper.hlsl','/r:Accessibility.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll')
+$compilerOptions=@('/nologo','/target:winexe','/platform:x64','/codepage:65001','/optimize+','/win32manifest:src\app.manifest','/resource:src\Wallpaper.hlsl,Kite.Wallpaper.hlsl','/r:Accessibility.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.Runtime.Serialization.dll')
 $compilerOptions+='/resource:LICENSE,Kitewisp.LICENSE'
 $wpf=Join-Path (Split-Path -Parent $csc) 'WPF'
 $compilerOptions+="/r:$wpf\WindowsBase.dll"

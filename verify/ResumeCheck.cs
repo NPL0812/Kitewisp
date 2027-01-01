@@ -58,7 +58,7 @@ internal static class ResumeCheck {
             foreach(var p in projects)if(p.Imported&&(p.Mode==Format.Animated||p.Mode==Format.Video||p.Id=="JPG"))Test(p);
             var embed=projects.Find(p=>p.Mode==Format.Embedded);
             if(embed==null)Console.WriteLine("SKIP embedded video: no matching project");
-            else{Test(embed);Expect(embed.CachedVideo()!=null,"embedded cache created");}
+            else{Test(embed);}
             var scene=projects.Find(p=>p.Mode==Format.Scene);
             if(scene==null)Console.WriteLine("SKIP scene: no matching project");
             else Test(scene);

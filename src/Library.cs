@@ -12,11 +12,60 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 namespace Kite {
 internal static class JsonFields {
     internal static Map Parse(string content) {
+        if(content.Length>4194304)throw new InvalidDataException("项目说明过大。");
+        // The framework JSON reader avoids initializing the ASP.NET serializer
+        // and its application configuration in both the UI and the renderer.
+        // Older packages may use non-standard JSON accepted by the old reader.
+        try{
+            var limits=new System.Xml.XmlDictionaryReaderQuotas{MaxDepth=80,MaxStringContentLength=4194304,
+                MaxArrayLength=4194304,MaxNameTableCharCount=4194304};
+            using(var reader=System.Runtime.Serialization.Json.JsonReaderWriterFactory.CreateJsonReader(
+                Encoding.UTF8.GetBytes(content),limits)){
+                reader.MoveToContent();
+                var result=Read(reader) as Map;
+                if(result==null||reader.MoveToContent()!=System.Xml.XmlNodeType.None)throw new InvalidDataException("缺少有效的项目说明。");
+                return result;
+            }
+        }catch(System.Xml.XmlException){return Legacy(content);}
+         catch(FormatException){return Legacy(content);}
+         catch(OverflowException){return Legacy(content);}
+         catch(System.Runtime.Serialization.SerializationException){return Legacy(content);}
+    }
+    static Map Legacy(string content){
         // No type resolver. Only plain JSON metadata, never HTML or scene scripts.
         var parser=new JavaScriptSerializer{MaxJsonLength=4194304,RecursionLimit=80};
         var result=parser.DeserializeObject(content) as Map;
         if(result==null)throw new InvalidDataException("缺少有效的项目说明。");
         return result;
+    }
+    static object Read(System.Xml.XmlDictionaryReader reader){
+        string type=reader.GetAttribute("type");
+        if(type=="object"||type=="array"){
+            bool empty=reader.IsEmptyElement;
+            var map=type=="object"?new Map():null;
+            var items=map==null?new List<object>():null;
+            reader.ReadStartElement();
+            if(!empty){
+                while(reader.MoveToContent()==System.Xml.XmlNodeType.Element){
+                    if(map==null)items.Add(Read(reader));
+                    else{
+                        string key=reader.GetAttribute("item")??reader.LocalName;
+                        map[key]=Read(reader);
+                    }
+                }
+                reader.ReadEndElement();
+            }
+            return map!=null?(object)map:items.ToArray();
+        }
+        string value=reader.ReadElementContentAsString();
+        if(type=="null")return null;
+        if(type=="boolean")return value=="true";
+        if(type=="number"){
+            long integer;
+            if(long.TryParse(value,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out integer))return integer;
+            return System.Xml.XmlConvert.ToDouble(value);
+        }
+        return value;
     }
     internal static object Get(this Map obj,string key) {
         object v; return obj!=null&&obj.TryGetValue(key,out v)?v:null;
@@ -45,8 +94,8 @@ internal sealed class Project {
     internal string Key,Title,Source,Folder,Media,Preview,Kind,Note;
     internal Format Mode;
     internal long VideoLength;
-    // A validated on-disk copy lets a restarted video renderer skip the scene
-    // parser entirely. A miss or a changed package uses the normal extraction.
+    // Existing compatible cache files still work. A miss normally plays
+    // from the package; only a codec that rejects the stream needs a copy.
     internal string CachedVideo(){
         if(Mode!=Format.Embedded||VideoLength<=0)return null;
         try{

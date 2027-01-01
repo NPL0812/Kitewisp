@@ -8,7 +8,7 @@ $root=Split-Path -Parent $verify
 $case=Join-Path $verify ('LoginBatch-'+[guid]::NewGuid().ToString('N'))
 $framework=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler=Join-Path $framework 'csc.exe'
-$opts=@('/nologo','/target:exe','/platform:x64','/codepage:65001','/optimize+','/win32manifest:src\app.manifest','/resource:src\Wallpaper.hlsl,Kite.Wallpaper.hlsl','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll',"/r:$framework\WPF\WindowsBase.dll","/r:$framework\WPF\PresentationCore.dll",'/r:System.Xaml.dll','/r:Accessibility.dll')
+$opts=@('/nologo','/target:exe','/platform:x64','/codepage:65001','/optimize+','/win32manifest:src\app.manifest','/resource:src\Wallpaper.hlsl,Kite.Wallpaper.hlsl','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.Runtime.Serialization.dll',"/r:$framework\WPF\WindowsBase.dll","/r:$framework\WPF\PresentationCore.dll",'/r:System.Xaml.dll','/r:Accessibility.dll')
 $meta="$env:WINDIR\System32\WinMetadata"
 $opts+=@("/r:$meta\Windows.Media.winmd","/r:$meta\Windows.Foundation.winmd","/r:$meta\Windows.Storage.winmd","/r:$framework\System.Runtime.WindowsRuntime.dll","/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll","/r:$framework\System.Runtime.dll")
 
@@ -74,9 +74,7 @@ try {
             }
             'Library.cs' {
                 $text=Set-LoginTestSource $text 'Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Wallpapers")' 'Path.Combine(AllWallpaperLogin.ProjectRoot,"Wallpapers")'
-                # Reuse the real embedded-video cache read-only. Any new
-                # extractions still go below the isolated executable.
-                $text=Set-LoginTestSource $text 'if(file.Exists&&file.Length==VideoLength)' 'if(!file.Exists)file=new FileInfo(Path.Combine(AllWallpaperLogin.ProjectRoot,"Wallpapers",".video-cache",file.Name)); if(file.Exists&&file.Length==VideoLength)'
+                # Exercise direct package playback, never the user's legacy MP4 cache.
             }
             default {
                 $text=Set-LoginTestSource $text 'Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Wallpapers",' 'Path.Combine(AllWallpaperLogin.ProjectRoot,"Wallpapers",'
