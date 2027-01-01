@@ -229,6 +229,7 @@ internal sealed class Panel : Sheet {
         bool gear=Area(g,580,14,39,38,"设置 · 开机自启动与性能",app.ShowSettings);
         if(gear)Art.Box(g,line,580,14,39,38,10);
         Art.Text(g,"\uE713",580,14,39,38,19,gear?accent:ink,false,1,"Segoe MDL2 Assets");
+        if(app.Updates.Badge)Art.Box(g,Art.C(0xE95969),609,17,9,9,4.5f);
         CloseButton(g);
 
         Art.Box(g,Color.White,23,65,249,263,20);
@@ -279,13 +280,26 @@ internal sealed class Panel : Sheet {
         Art.Line(g,line,314,378,643,378,1);
         IconRow(g);
         Art.Line(g,line,314,426,643,426,1);
-        Art.Text(g,"卡片配色",316,434,124,45,14,ink);
-        Art.Box(g,Art.C(0xF2F0F8),495,439,148,35,11);
-        for(int i=0;i<2;i++){
-            int x=498+i*72;bool light=i==1,selected=s.Light==light;
-            bool focus=Area(g,x,442,70,29,light?"浅色半透明面板":"深色半透明面板",delegate{s.Light=light;app.UpdateLayout();});
-            if(selected)Art.Box(g,Color.White,x,442,70,29,9);
-            Art.Text(g,light?"浅雪":"暮紫",x,442,70,29,13,selected||focus?accent:muted,selected,1);
+        Art.Text(g,"卡片配色",316,434,76,45,14,ink);
+        Art.Box(g,Art.C(0xF2F0F8),392,438,254,37,11);
+        for(int i=0;i<CardPalette.Count;i++){
+            var palette=CardPalette.For((CardTheme)i);
+            int x=395+i*62;
+            bool selected=s.Theme==palette.Theme;
+            bool focus=Area(g,x,441,62,31,"切换至"+palette.Name+"配色",delegate{
+                if(s.Theme==palette.Theme)return;
+                s.Theme=palette.Theme;app.UpdateLayout();
+            });
+            if(selected||focus)Art.Box(g,selected?Color.White:Art.C(0xFAF9FE),x,441,62,31,9);
+            var swatch=palette.Light?palette.End:palette.Start;
+            Art.Box(g,palette.Light?Art.A(160,palette.Accent):swatch,x+8,450,13,13,6.5f);
+            Art.Box(g,swatch,x+9,451,11,11,5.5f);
+            if(selected){
+                var tick=palette.Light?palette.Ink:Color.White;
+                Art.Line(g,tick,x+11,456,x+14,459,1.5f);
+                Art.Line(g,tick,x+14,459,x+18,454,1.5f);
+            }
+            Art.Text(g,palette.Name,x+22,441,35,31,13,selected?ink:focus?accent:muted,selected,1);
         }
         DrawMeter(g);
         Art.Text(g,app.Policy.Blocked?app.Policy.Hint:"拖动调整位置，右键打开菜单",323,497,232,37,12.5f,muted,false,1);

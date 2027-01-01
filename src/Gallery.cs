@@ -30,6 +30,7 @@ internal sealed class Gallery : AdaptiveForm {
     Font queryFont;
     int filter,page,hot=-1,selected=-1,down=-1;
     bool busy,importing;
+    internal bool Busy {get{return busy;}}
     System.Threading.CancellationTokenSource cancelImport;
     Task<ImportResult> activeImport;
     string message;

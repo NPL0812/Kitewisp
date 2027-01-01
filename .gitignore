@@ -20,6 +20,7 @@ Kite.ini.*.tmp
 *.pdb
 *.dmp
 /dist/
+/.kite-update-*
 
 # 本地与第三方壁纸资源、导入副本及视频提取缓存
 /Wallpapers/
@@ -27,6 +28,7 @@ Kite.ini.*.tmp
 # 公开隔离验证脚本和对应源文件。其余旧工具、测量数据和报告保留在本机。
 /verify/*
 !/verify/Test-WallpaperLogin.ps1
+!/verify/Test-Update.ps1
 !/verify/AllWallpaperLogin.cs
 !/verify/ResumeCheck.cs
 !/verify/DisplayStressCheck.cs

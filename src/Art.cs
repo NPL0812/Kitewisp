@@ -44,15 +44,15 @@ internal static class Art {
         g.DrawString(s,tool.GetFont(face,size,bold),tool.Brush(c),new RectangleF(x,y,w,h),tool.Format);
     }
     internal static void Plane(Graphics g,float x,float y,float size,bool dark) {
+        Plane(g,x,y,size,CardPalette.For(dark?CardTheme.Snow:CardTheme.Dusk));
+    }
+    static void Plane(Graphics g,float x,float y,float size,CardPalette palette) {
         var state=g.Save();
         g.TranslateTransform(x,y);g.ScaleTransform(size/48f,size/48f);
-        Color pale=dark?C(0x8271DE):C(0xCEC3FF);
-        Color blue=dark?C(0x51419D):C(0x8DE4FF);
-        Color top=dark?C(0x6555B7):Color.White;
-        g.FillPolygon(Tools.Brush(pale),new[]{new Point(0,14),new Point(48,1),new Point(13,26),new Point(14,40)});
-        g.FillPolygon(Tools.Brush(blue),new[]{new Point(14,40),new Point(18,24),new Point(26,30)});
-        g.FillPolygon(Tools.Brush(top),new[]{new Point(0,14),new Point(48,1),new Point(13,21)});
-        using(var b=new LinearGradientBrush(new Point(18,15),new Point(39,39),top,dark?pale:C(0xF4C5F5)))
+        g.FillPolygon(Tools.Brush(palette.Wing),new[]{new Point(0,14),new Point(48,1),new Point(13,26),new Point(14,40)});
+        g.FillPolygon(Tools.Brush(palette.Fold),new[]{new Point(14,40),new Point(18,24),new Point(26,30)});
+        g.FillPolygon(Tools.Brush(palette.Paper),new[]{new Point(0,14),new Point(48,1),new Point(13,21)});
+        using(var b=new LinearGradientBrush(new Point(18,15),new Point(39,39),palette.Paper,palette.Tip))
             g.FillPolygon(b,new[]{new Point(18,24),new Point(48,1),new Point(39,39)});
         g.Restore(state);
     }
@@ -96,9 +96,9 @@ internal static class Art {
         }
         var outline=new CardShape(surface.Size,scale,false);
         using(var g=Graphics.FromImage(surface)){
-            outline.Begin(g,s.Light?C(0xF6F3FF):C(0x29233E));
+            outline.Begin(g,s.Palette.Base);
             Quality(g);g.ScaleTransform(scale,scale);g.TranslateTransform(Margin,Margin);
-            Frame(g,CardW,CardH(s),s.Light,false);
+            Frame(g,CardW,CardH(s),s.Palette,false);
             PaintClock(g,s,m,now,hover,scale);
         }
         outline.Finish(surface);
@@ -115,21 +115,21 @@ internal static class Art {
         g.PixelOffsetMode=PixelOffsetMode.Half;
         g.ScaleTransform(scale,scale);g.TranslateTransform(Margin,Margin);
     }
-    internal static void Frame(Graphics g,int w,int h,bool light,bool dock){
+    internal static void Frame(Graphics g,int w,int h,CardPalette palette,bool dock){
+        bool light=palette.Light;
         int r=dock?23:27;
         for(int i=10;i>=1;i--)Box(g,A(2+(10-i)/2,C(0x231442)),-i*.75f,3-i*.75f,w+i*1.5f,h+i*1.5f,r+i);
         using(var p=Round(0,0,w,h,r))
         using(var brush=new LinearGradientBrush(new Point(0,0),new Point(w,h),
-            light?A(240,C(0xFFFBFF)):A(222,C(0x302848)),light?A(221,C(0xEEE9FF)):A(202,C(0x211E39))))
+            A(light?240:222,palette.Start),A(light?221:202,palette.End)))
         using(var pen=new Pen(A(light?215:88,Color.White),1)){
             g.FillPath(brush,p);g.DrawPath(pen,p);
         }
     }
     static void PaintClock(Graphics g,Preferences s,Meter m,DateTime now,int hover,float scale) {
-        Color ink=s.Light?C(0x2F2847):Color.White;
-        Color dim=s.Light?C(0x685D82):C(0xE3DAF6);
-        Color pop=s.Light?C(0x7060BD):C(0xD6C1FF);
-        Color line=A(s.Light?28:37,ink);
+        var palette=s.Palette;
+        Color ink=palette.Ink,dim=palette.Dim,pop=palette.Accent;
+        Color line=A(palette.Light?28:37,ink);
         const string weekdays="一二三四五六日";
         int day=((int)now.DayOfWeek+6)%7;
         using(var trail=new GraphicsPath())
@@ -140,7 +140,7 @@ internal static class Art {
             g.DrawPath(pen,trail);
         }
         if(hover==0)Box(g,A(36,ink),244,13,70,64,20);
-        Plane(g,254,24,49,s.Light);
+        Plane(g,254,24,49,palette);
         Spark(g,233,40,4,pop);Spark(g,291,82,3,dim);Spark(g,217,61,2,pop);
         CardText(g,scale,now.ToString("HH':'mm",CultureInfo.InvariantCulture),20,3,216,85,72,ink,false,0,"Segoe UI Semilight");
         CardText(g,scale,now.ToString("yyyy 年 M 月 d 日",CultureInfo.InvariantCulture)+"   ·   星期"+weekdays[day],25,84,215,25,14,dim);
@@ -153,7 +153,7 @@ internal static class Art {
                 Color color=i==day?pop:(i>=5?pop:dim);
                 CardText(g,scale,weekdays[i].ToString(),x,bottom+10,42,20,12,color,false,1);
                 if(i==day)Box(g,pop,x+6,bottom+34,30,30,15);
-                CardText(g,scale,monday.AddDays(i).Day.ToString(),x,bottom+33,42,31,16,i==day?(s.Light?Color.White:C(0x302149)):ink,true,1,"Segoe UI");
+                CardText(g,scale,monday.AddDays(i).Day.ToString(),x,bottom+33,42,31,16,i==day?palette.OnAccent:ink,true,1,"Segoe UI");
             }
             bottom+=77;
         }
@@ -164,7 +164,7 @@ internal static class Art {
                 CardText(g,scale,i==0?"CPU":"RAM",x,bottom+8,58,19,11,dim,true,0,"Segoe UI");
                 CardText(g,scale,v<0?"—":v+"%",x+60,bottom+8,70,19,12,ink,true,2,"Segoe UI");
                 Box(g,A(43,ink),x,bottom+33,130,4,2);
-                if(v>=0)Box(g,i==0?pop:(s.Light?C(0x268F9F):C(0x90E0DF)),x,bottom+33,1.3f*v,4,2);
+                if(v>=0)Box(g,i==0?pop:palette.Ram,x,bottom+33,1.3f*v,4,2);
             }
         }
     }

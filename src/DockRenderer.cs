@@ -25,14 +25,15 @@ internal struct DockSpring {
 }
 internal sealed class DockRenderer:IDisposable {
     sealed class Tile:IDisposable {
+        internal string IconPath;
         internal int Key,X,Left,Right;
         internal float Drawn;
         internal bool Tip;
         internal DockSpring Spring;
         internal Bitmap Rest,Large;
         public void Dispose(){
-            if(Rest!=null)Rest.Dispose();
-            if(Large!=null)Large.Dispose();
+            if(Rest!=null){Rest.Dispose();Rest=null;}
+            if(Large!=null){Large.Dispose();Large=null;}
         }
     }
     Tile[] tiles;
@@ -41,7 +42,8 @@ internal sealed class DockRenderer:IDisposable {
     float scale;
     int center;
     Color ink;
-    bool light,dirty,fullPaint;
+    CardPalette palette;
+    bool dirty,fullPaint;
     double last;
     internal bool Active {get;private set;}
     internal const int HintDelay=480;
@@ -65,69 +67,90 @@ internal sealed class DockRenderer:IDisposable {
         }catch{image.Dispose();throw;}
     }
     internal void Prepare(Bitmap output,Preferences prefs,DockView view,float scaling){
-        if(plate!=null&&page==view.Page&&light==prefs.Light&&scale==scaling&&plate.Size==output.Size){
+        if(plate!=null&&page==view.Page&&palette==prefs.Palette&&scale==scaling&&plate.Size==output.Size){
             foreach(var tile in tiles)tile.Spring=default(DockSpring);
             Active=false;fullPaint=dirty=true;Render(output,0);
             return;
         }
+        Tile[] previous=tiles!=null&&page!=null&&scale==scaling&&page.Labels==view.Page.Labels?tiles:null;
+        if(previous!=null)tiles=null;
         Dispose();
-        page=view.Page;scale=scaling;light=prefs.Light;center=page.Labels?42:41;
-        ink=light?Art.C(0x201B38):Color.White;
-        int count=page.Last-page.First;
-        tiles=new Tile[count+2+(page.Paged?2:0)];
-        plate=new Bitmap(output.Width,output.Height,PixelFormat.Format32bppPArgb);
-        var shape=new CardShape(plate.Size,scale,true);
-        using(var g=Graphics.FromImage(plate)){
-            shape.Begin(g,light?Art.C(0xF6F3FF):Art.C(0x29233E));
-            Art.Quality(g);g.ScaleTransform(scale,scale);g.TranslateTransform(Art.Margin,Art.Margin);
-            Art.Frame(g,page.Width,page.Height,light,true);
-            if(page.Count>0)Art.Line(g,Art.A(55,ink),page.Tools+5,16,page.Tools+5,page.Height-16,1);
-            if(page.Paged){
-                int pages=(page.Count+page.Capacity-1)/page.Capacity;
-                float track=Math.Min(90,page.Tools-60),left=(page.Tools+12-track)/2f;
-                float length=Math.Max(7,track/pages);
-                Art.Box(g,Art.A(50,ink),left,page.Height-6,track,2,1);
-                Art.Box(g,Art.A(208,ink),left+(track-length)*(page.First/page.Capacity)/(pages-1),page.Height-6,length,2,1);
-            }
-            g.ResetTransform();g.PixelOffsetMode=PixelOffsetMode.Default;
-            g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;g.TextContrast=4;
-            var tools=Art.Tools;
-            var font=tools.GetFont("Microsoft YaHei UI",Math.Max(12,Px(13.6f)),false);
-            var small=tools.GetFont("Microsoft YaHei UI",Math.Max(12,Px(12.9f)),false);
-            var latin=tools.GetFont("Segoe UI",Math.Max(12,Px(13.2f)),false);
-            var format=tools.Format;
-            format.Alignment=StringAlignment.Center;
-            for(int i=0;i<tiles.Length;i++){
-                int key=i<count?page.First+i:i==count?DockPage.Add:i==count+1?DockPage.Settings:i==count+2?DockPage.Prev:DockPage.Next;
-                var t=tiles[i]=new Tile{Key=key,X=page.X(key),Tip=true};
-                // Include the maximum lift highlight, spring overshoot and
-                // bicubic fringe. An unchanged neighbour can overlap this band.
-                int radius=Px(i<count?page.Cell*.5f:27)+3;
-                t.Left=At(t.X)-radius;t.Right=At(t.X)+radius;
-                if(key==DockPage.Prev||key==DockPage.Next)continue;
-                string name=key==DockPage.Add?"添加":key==DockPage.Settings?Brand.Name:DockItems.Name(prefs.Links[key]);
-                if(i<count){
-                    using(var source=view.ReadIcon(key)){
-                        t.Rest=Sprite(source,name,Px(48));
-                        t.Large=Sprite(source,name,Px(page.Labels?58:54));
-                    }
+        try{
+            page=view.Page;scale=scaling;palette=prefs.Palette;center=page.Labels?42:41;
+            ink=palette.DockInk;
+            int count=page.Last-page.First;
+            tiles=new Tile[count+2+(page.Paged?2:0)];
+            plate=new Bitmap(output.Width,output.Height,PixelFormat.Format32bppPArgb);
+            var shape=new CardShape(plate.Size,scale,true);
+            using(var g=Graphics.FromImage(plate)){
+                shape.Begin(g,palette.Base);
+                Art.Quality(g);g.ScaleTransform(scale,scale);g.TranslateTransform(Art.Margin,Art.Margin);
+                Art.Frame(g,page.Width,page.Height,palette,true);
+                if(page.Count>0)Art.Line(g,Art.A(55,ink),page.Tools+5,16,page.Tools+5,page.Height-16,1);
+                if(page.Paged){
+                    int pages=(page.Count+page.Capacity-1)/page.Capacity;
+                    float track=Math.Min(90,page.Tools-60),left=(page.Tools+12-track)/2f;
+                    float length=Math.Max(7,track/pages);
+                    Art.Box(g,Art.A(50,ink),left,page.Height-6,track,2,1);
+                    Art.Box(g,Art.A(208,ink),left+(track-length)*(page.First/page.Capacity)/(pages-1),page.Height-6,length,2,1);
                 }
-                if(!page.Labels)continue;
-                // Draw on the physical pixel grid. Keeping the caption on the
-                // static layer prevents subpixel shimmer as the artwork lifts.
-                int width=Px(i<count?page.Cell-4:62);
-                var bounds=new Rectangle(At(t.X)-width/2,At(79)-Px(12),width,Px(24));
-                bool english=true;
-                foreach(char ch in name)if(ch>127){english=false;break;}
-                var fit=key==DockPage.Settings?tools.GetFont("Segoe UI",Math.Max(1,Px(13.2f)),false):
-                    g.MeasureString(name,font,4096,format).Width<=width?font:english?latin:small;
-                t.Tip=g.MeasureString(name,fit,4096,format).Width>width;
+                g.ResetTransform();g.PixelOffsetMode=PixelOffsetMode.Default;
+                g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;g.TextContrast=4;
+                var tools=Art.Tools;
+                var font=tools.GetFont("Microsoft YaHei UI",Math.Max(12,Px(13.6f)),false);
+                var small=tools.GetFont("Microsoft YaHei UI",Math.Max(12,Px(12.9f)),false);
+                var latin=tools.GetFont("Segoe UI",Math.Max(12,Px(13.2f)),false);
+                var format=tools.Format;
                 format.Alignment=StringAlignment.Center;
-                g.DrawString(name,fit,tools.Brush(ink),bounds,format);
+                for(int i=0;i<tiles.Length;i++){
+                    int key=i<count?page.First+i:i==count?DockPage.Add:i==count+1?DockPage.Settings:i==count+2?DockPage.Prev:DockPage.Next;
+                    var t=tiles[i]=new Tile{Key=key,X=page.X(key),Tip=true};
+                    // Include the maximum lift highlight, spring overshoot and
+                    // bicubic fringe. An unchanged neighbour can overlap this band.
+                    int radius=Px(i<count?page.Cell*.5f:27)+3;
+                    t.Left=At(t.X)-radius;t.Right=At(t.X)+radius;
+                    if(key==DockPage.Prev||key==DockPage.Next)continue;
+                    string name=key==DockPage.Add?"添加":key==DockPage.Settings?Brand.Name:DockItems.Name(prefs.Links[key]);
+                    if(i<count){
+                        string link=prefs.Links[key];
+                        if(previous!=null){
+                            for(int j=0;j<previous.Length;j++){
+                                var old=previous[j];
+                                if(old!=null&&old.Rest!=null&&old.Large!=null&&old.IconPath==link){
+                                    t.Rest=old.Rest;t.Large=old.Large;t.IconPath=link;
+                                    old.Rest=old.Large=null;
+                                    break;
+                                }
+                            }
+                        }
+                        if(t.Rest==null){
+                            using(var source=view.ReadIcon(key)){
+                                t.Rest=Sprite(source,name,Px(48));
+                                t.Large=Sprite(source,name,Px(page.Labels?58:54));
+                                // Retry a missing icon on the next rebuild, never on hover.
+                                if(source!=null)t.IconPath=link;
+                            }
+                        }
+                    }
+                    if(!page.Labels)continue;
+                    // Draw on the physical pixel grid. Keeping the caption on the
+                    // static layer prevents subpixel shimmer as the artwork lifts.
+                    int width=Px(i<count?page.Cell-4:62);
+                    var bounds=new Rectangle(At(t.X)-width/2,At(79)-Px(12),width,Px(24));
+                    bool english=true;
+                    foreach(char ch in name)if(ch>127){english=false;break;}
+                    var fit=key==DockPage.Settings?tools.GetFont("Segoe UI",Math.Max(1,Px(13.2f)),false):
+                        g.MeasureString(name,font,4096,format).Width<=width?font:english?latin:small;
+                    t.Tip=g.MeasureString(name,fit,4096,format).Width>width;
+                    format.Alignment=StringAlignment.Center;
+                    g.DrawString(name,fit,tools.Brush(ink),bounds,format);
+                }
             }
+            shape.Finish(plate);
+            fullPaint=dirty=true;Render(output,0);
+        }finally{
+            if(previous!=null)foreach(var old in previous)if(old!=null)old.Dispose();
         }
-        shape.Finish(plate);
-        fullPaint=dirty=true;Render(output,0);
     }
     internal bool NeedsTip(int key){
         if(tiles!=null)foreach(var t in tiles)if(t.Key==key)return t.Tip;
@@ -201,8 +224,8 @@ internal sealed class DockRenderer:IDisposable {
         float y=(Art.Margin+center-8*level)*scale;
         float size=(48+(page.Labels?10:6)*level)*scale;
         if(level>.01f){
-            var tone=light?Art.C(0x654FC0):Art.C(0xEDE7FF);
-            int opacity=(int)(level*(light?31:36));
+            var tone=palette.Hover;
+            int opacity=(int)(level*(palette.Light?31:36));
             int w=Px(page.Cell-5);
             Art.Box(g,Art.A(opacity,tone),x-w/2,At(2),w,Px(page.Labels?67:76),Px(16));
         }

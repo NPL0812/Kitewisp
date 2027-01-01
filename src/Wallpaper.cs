@@ -10,7 +10,17 @@ namespace Kite {
 internal enum Widget { Clock, Moon, Dock, Island }
 internal sealed class Preferences {
     static readonly string FileName=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Kite.ini");
-    internal bool Clock=true, Calendar=true, Meters=true, Moon=true, Lock, Light, UseScene;
+    internal bool Clock=true, Calendar=true, Meters=true, Moon=true, Lock, UseScene;
+    internal bool AutoCheck;
+    internal long UpdateChecked;
+    internal string SkippedUpdate="";
+    internal CardTheme Theme;
+    internal CardPalette Palette {get{return CardPalette.For(Theme);}}
+    // Older versions and local benchmarks use the two-state light flag.
+    internal bool Light {
+        get{return Palette.Light;}
+        set{Theme=value?CardTheme.Snow:CardTheme.Dusk;}
+    }
     internal readonly PlaybackRules Rules=new PlaybackRules();
     internal bool Island=true,AllDisplays;
     internal double IslandX=-1,IslandY=-1;
@@ -36,7 +46,7 @@ internal sealed class Preferences {
     internal byte AlphaFor(Widget widget,int? preview=null){
         if(widget==Widget.Island)return 255;
         int? value=preview??CustomTransparency(widget);
-        if(!value.HasValue)return widget==Widget.Dock?(byte)250:Light?(byte)243:(byte)230;
+        if(!value.HasValue)return widget==Widget.Dock?(byte)250:Palette.Alpha;
         return (byte)(((100-ClampTransparency(widget,value.Value))*255+50)/100);
     }
     internal int TransparencyFor(Widget widget){
@@ -70,6 +80,7 @@ internal sealed class Preferences {
         if(file==null)file=FileName;
         if(!File.Exists(file)) return s;
         var entries=new List<string>();
+        CardTheme? theme=null;
         int oldZoom=100,clockZoom=0,dockZoom=0,moonZoom=0;
         try {
             foreach(string row in File.ReadAllLines(file)){
@@ -78,6 +89,12 @@ internal sealed class Preferences {
                 bool on=v=="1";
                 if(k.StartsWith("playback.",StringComparison.Ordinal)){s.Rules.Read(k,v);continue;}
                 switch(k){
+                    case "updates.auto":s.AutoCheck=on;break;
+                    case "updates.skip":if(UpdateRelease.ValidVersion(v))s.SkippedUpdate=v;break;
+                    case "updates.checked":
+                        long stamp;
+                        if(long.TryParse(v,NumberStyles.None,CultureInfo.InvariantCulture,out stamp))s.UpdateChecked=stamp;
+                        break;
                     case "clock":s.Clock=on;break;
                     case "week":s.Calendar=on;break;
                     case "meters":s.Meters=on;break;
@@ -88,6 +105,7 @@ internal sealed class Preferences {
                     case "islandY":s.IslandY=Fraction(v);break;
                     case "lock":s.Lock=on;break;
                     case "light":s.Light=on;break;
+                    case "card.theme":theme=CardPalette.Parse(v);break;
                     case "scene":s.UseScene=on;break;
                     case "wallpaper.key":if(v.Length>0)s.WallpaperKey=v;break;
                     case "clock.transparency":case "moon.transparency":case "dock.transparency":
@@ -117,6 +135,7 @@ internal sealed class Preferences {
                 }
             }
         } catch(Exception e){Log.Error(e);}
+        if(theme.HasValue)s.Theme=theme.Value;
         s.ClockZoom=clockZoom==0?oldZoom:clockZoom;
         s.MoonZoom=moonZoom==0?s.ClockZoom:moonZoom;
         s.DockZoom=dockZoom==0?oldZoom:dockZoom;
@@ -131,10 +150,14 @@ internal sealed class Preferences {
         var b=new StringBuilder();
         b.AppendFormat("clock={0}\nweek={1}\nmeters={2}\ndock={3}\nlock={4}\nlight={5}\nscene={6}\nclock.zoom={7}\ndock.zoom={8}\n",
             Clock?1:0,Calendar?1:0,Meters?1:0,1,Lock?1:0,Light?1:0,UseScene?1:0,ClockZoom,DockZoom);
+        b.AppendLine("card.theme="+Theme);
         b.AppendFormat(CultureInfo.InvariantCulture,"cardX={0}\ncardY={1}\nbarX={2}\nbarY={3}\n",CardX,CardY,BarX,BarY);
         b.AppendFormat(CultureInfo.InvariantCulture,"moon={0}\nmoon.zoom={1}\nmoonX={2}\nmoonY={3}\n",Moon?1:0,MoonZoom,MoonX,MoonY);
         b.AppendFormat(CultureInfo.InvariantCulture,"island={0}\nisland.zoom={1}\nislandX={2}\nislandY={3}\n",Island?1:0,IslandZoom,IslandX,IslandY);
         Rules.Write(b);
+        b.AppendLine("updates.auto="+(AutoCheck?"1":"0"));
+        if(UpdateChecked>0)b.AppendLine("updates.checked="+UpdateChecked.ToString(CultureInfo.InvariantCulture));
+        if(SkippedUpdate.Length>0)b.AppendLine("updates.skip="+SkippedUpdate);
         b.AppendLine("wallpaper.key="+WallpaperKey);
         b.AppendLine("wallpaper.all="+(AllDisplays?"1":"0"));
         if(clockTransparency.HasValue)b.Append("clock.transparency=").AppendLine(clockTransparency.Value.ToString(CultureInfo.InvariantCulture));

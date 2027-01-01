@@ -9,6 +9,7 @@ namespace Kite {
 internal sealed class AboutWindow : AdaptiveForm {
     readonly Label heading=new Label();
     readonly Label notice=new Label();
+    readonly Button update=new Button();
     readonly TextBox license=new TextBox();
     Font titleFont,bodyFont,codeFont;
 
@@ -19,7 +20,7 @@ internal sealed class AboutWindow : AdaptiveForm {
                 return reader.ReadToEnd().Replace("\r\n","\n").Replace("\n",Environment.NewLine);
         }
     }
-    internal AboutWindow(Icon icon){
+    internal AboutWindow(Icon icon,Action check){
         Text="关于 "+Brand.Name;Icon=icon;
         StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedDialog;
@@ -33,7 +34,10 @@ internal sealed class AboutWindow : AdaptiveForm {
         license.ScrollBars=ScrollBars.Both;license.BackColor=Color.White;
         license.ForeColor=ForeColor;license.BorderStyle=BorderStyle.FixedSingle;
         license.MaxLength=0;license.Text=LicenseText();license.Select(0,0);
-        Controls.AddRange(new Control[]{heading,notice,license});
+        update.Text="检查更新";update.FlatStyle=FlatStyle.Flat;update.FlatAppearance.BorderSize=0;
+        update.ForeColor=Art.C(0x604BB6);update.BackColor=Art.C(0xEAE6FA);
+        update.Click+=delegate{check();};
+        Controls.AddRange(new Control[]{heading,notice,license,update});
         FitInitially(700,530);
     }
     protected override void ScaleContent(float scale){
@@ -41,7 +45,9 @@ internal sealed class AboutWindow : AdaptiveForm {
         heading.Font=titleFont=new Font("Segoe UI",22*scale,FontStyle.Bold,GraphicsUnit.Pixel);
         notice.Font=bodyFont=new Font("Microsoft YaHei UI",13*scale,GraphicsUnit.Pixel);
         license.Font=codeFont=new Font("Consolas",13*scale,GraphicsUnit.Pixel);
-        heading.Bounds=Rectangle.Round(new RectangleF(24*scale,15*scale,652*scale,35*scale));
+        heading.Bounds=Rectangle.Round(new RectangleF(24*scale,15*scale,515*scale,35*scale));
+        update.Font=bodyFont;
+        update.Bounds=Rectangle.Round(new RectangleF(554*scale,16*scale,121*scale,33*scale));
         notice.Bounds=Rectangle.Round(new RectangleF(24*scale,57*scale,652*scale,72*scale));
         license.Bounds=Rectangle.Round(new RectangleF(24*scale,132*scale,652*scale,374*scale));
         if(title!=null)title.Dispose();

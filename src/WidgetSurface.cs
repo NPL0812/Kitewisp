@@ -29,16 +29,38 @@ internal sealed class WidgetSurface : NativeWindow,IDisposable {
         try{
             dc=CreateCompatibleDC(IntPtr.Zero);
             if(dc==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());
-            var header=new DibHeader{size=Marshal.SizeOf(typeof(DibHeader)),width=size.Width,height=-size.Height,planes=1,bits=32};
-            IntPtr address;
-            dib=CreateDIBSection(dc,ref header,0,out address,IntPtr.Zero,0);
-            if(dib==IntPtr.Zero||address==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());
-            previous=SelectObject(dc,dib);
-            if(previous==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());
-            // GDI+ and the compositor share the same top-down BGRA storage.
-            Pixels=new Bitmap(size.Width,size.Height,size.Width*4,PixelFormat.Format32bppPArgb,address);
+            Allocate(size);
             CreateHandle(new CreateParams{Parent=parent,Style=0x40000000,ExStyle=0x080800A0,Width=size.Width,Height=size.Height});
         }catch{Dispose();throw;}
+    }
+    internal void Resize(Size size){
+        if(Pixels!=null&&Pixels.Size==size)return;
+        Allocate(size);
+    }
+    void Allocate(Size size){
+        var header=new DibHeader{size=Marshal.SizeOf(typeof(DibHeader)),width=size.Width,height=-size.Height,planes=1,bits=32};
+        IntPtr address;
+        IntPtr nextDib=CreateDIBSection(dc,ref header,0,out address,IntPtr.Zero,0);
+        if(nextDib==IntPtr.Zero||address==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());
+        Bitmap nextPixels=null;
+        try{
+            // GDI+ and the compositor share the same top-down BGRA storage.
+            nextPixels=new Bitmap(size.Width,size.Height,size.Width*4,PixelFormat.Format32bppPArgb,address);
+        }catch{
+            DeleteObject(nextDib);
+            throw;
+        }
+        IntPtr replaced=SelectObject(dc,nextDib);
+        if(replaced==IntPtr.Zero){
+            nextPixels.Dispose();
+            DeleteObject(nextDib);
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        if(previous==IntPtr.Zero)previous=replaced;
+        if(Pixels!=null)Pixels.Dispose();
+        if(dib!=IntPtr.Zero)DeleteObject(dib);
+        dib=nextDib;
+        Pixels=nextPixels;
     }
     bool shown;
     internal bool Present(){

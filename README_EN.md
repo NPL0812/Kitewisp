@@ -29,7 +29,7 @@ The build produces `Kitewisp.exe` and writes local test results to `verify/check
 
 ## Updates and privacy
 
-Quit the previous version from the tray before upgrading. Replace the executable and retain `Kite.ini` and `Wallpapers/`. Missing files leave your selection intact. The app never substitutes a different wallpaper automatically.
+Open **设置 → 检查更新** to check for stable GitHub Releases. Daily background checks are off by default. Downloads require confirmation and are verified against a signed manifest. For manual upgrades, quit the previous version from the tray. Replace the executable and retain `Kite.ini` and `Wallpapers/`. Missing files leave your selection intact. The app never substitutes a different wallpaper automatically.
 
 Preferences can contain personal file paths. Test output can contain previews and media titles. Review and redact these before sharing. See the [privacy notes](PRIVACY.md), [security reporting instructions](SECURITY.md) and [contribution guide](CONTRIBUTING.md) in Chinese. Please report security issues privately through GitHub Security Advisories when available.
 

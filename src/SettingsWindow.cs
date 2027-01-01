@@ -107,7 +107,11 @@ internal sealed class SettingsWindow : Sheet {
         Art.Box(g,focus?Art.C(0xE0D9FB):Art.C(0xEEEBFA),216,20,width,26,13);
         Art.Text(g,"\uE946",225,20,15,26,13,accent,false,1,"Segoe MDL2 Assets");
         Art.Text(g,version,245,20,width-36,26,13,accent,true,0,"Segoe UI");
-        Art.Text(g,"更改自动保存",331,14,145,38,12,muted,false,2);
+        bool check=Area(g,362,15,116,36,"从 GitHub 检查正式版，管理自动检查",app.Updates.Open);
+        Art.Box(g,check?Art.C(0xE0D9FB):Art.C(0xEEEBFA),362,16,116,34,11);
+        Art.Text(g,"\uE895",370,16,24,34,14,accent,false,1,"Segoe MDL2 Assets");
+        Art.Text(g,app.Updates.Badge?"发现新版":"检查更新",394,16,74,34,13,accent,true,1);
+        if(app.Updates.Badge)Art.Box(g,Art.C(0xE95969),467,15,9,9,4.5f);
         CloseButton(g);
         LoginRow(g);
         Performance(g);

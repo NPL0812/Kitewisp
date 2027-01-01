@@ -17,7 +17,8 @@ internal sealed class Layer : NativeWindow, IDisposable {
     bool composited;
     // Reuse the current window pixels on a position-only layout pass.
     // Store what was actually painted, not a reference to mutable preferences.
-    bool drawnLight,drawnCalendar,drawnMeters;
+    CardTheme drawnTheme;
+    bool drawnCalendar,drawnMeters;
     long drawnMinute;
     int drawnCpu,drawnRam;
     byte opacity;
@@ -92,20 +93,32 @@ internal sealed class Layer : NativeWindow, IDisposable {
             motion.Stop();CancelHint();
         }
         scale=slot.Scale;currentSize=slot.Box.Size;
-        Move(slot.Box.Location);
-        // The parent supplies input and the original global opacity. The
-        // separate per-pixel surface supplies the visible antialiased edge.
-        ApplyTransparency();
-        Win.SetWindowPos(Handle,IntPtr.Zero,0,0,currentSize.Width,currentSize.Height,0x12);
         shape=new CardShape(currentSize,scale,dock);
-        Win.ClipRound(Handle,Rectangle.Inflate(shape.Bounds,2,2),shape.Diameter+4);
-        if(layer==null||surface.Size!=currentSize||!Win.IsWindow(layer.Handle)){
+        bool live=layer!=null&&Win.IsWindow(layer.Handle)&&(Win.GetWindowLong(Handle,-16)&0x10000000)!=0;
+        if(!live){
+            Move(slot.Box.Location);
+            ApplyTransparency();
+            Win.SetWindowPos(Handle,IntPtr.Zero,0,0,currentSize.Width,currentSize.Height,0x12);
+            Win.ClipRound(Handle,Rectangle.Inflate(shape.Bounds,2,2),shape.Diameter+4);
             if(layer!=null)layer.Dispose();
             layer=new WidgetSurface(Handle,currentSize);
+            composited=false;
+            Paint();
+            Win.ShowWindow(Handle,4);
+            return;
         }
-        composited=false;
-        Paint();
-        Win.ShowWindow(Handle,4);
+        // Live resize: render the new DIB offscreen before touching any HWND
+        // geometry, so the colour-keyed host never flashes bare on screen.
+        layer.Resize(currentSize);
+        RenderArtwork();
+        position=ClampPosition(slot.Box.Location);
+        var client=position;
+        Win.ScreenToClient(Parent,ref client);
+        ApplyTransparency();
+        Win.ClipRound(Handle,Rectangle.Inflate(shape.Bounds,2,2),shape.Diameter+4,false);
+        Win.SetWindowPos(Handle,IntPtr.Zero,client.X,client.Y,currentSize.Width,currentSize.Height,0x10);
+        composited=layer.Present();
+        DrawInput();
     }
     internal void ApplyTransparency(int? preview=null){
         if(!Enabled||Handle==IntPtr.Zero||!Win.IsWindow(Handle))return;
@@ -116,33 +129,39 @@ internal sealed class Layer : NativeWindow, IDisposable {
         opacity=alpha;
     }
     bool ArtworkCurrent(){
-        if(drawnLight!=s.Light)return false;
+        if(drawnTheme!=s.Theme)return false;
         if(dock)return true;
         long minute=Desk.ClockMinute(DateTime.Now);
         if(moon)return minute/30==drawnMinute/30;
         return drawnMinute==minute&&drawnCalendar==s.Calendar&&drawnMeters==s.Meters&&
             (!s.Meters||(drawnCpu==app.Meter.Cpu&&drawnRam==app.Meter.Ram));
     }
-    void Move(Point pt) {
+    Point ClampPosition(Point pt){
         var a=work;
-        position=new Point(Math.Max(a.Left,Math.Min(pt.X,a.Right-currentSize.Width)),Math.Max(a.Top,Math.Min(pt.Y,a.Bottom-currentSize.Height)));
+        return new Point(Math.Max(a.Left,Math.Min(pt.X,a.Right-currentSize.Width)),Math.Max(a.Top,Math.Min(pt.Y,a.Bottom-currentSize.Height)));
+    }
+    void Move(Point pt) {
+        position=ClampPosition(pt);
         pt=position;
         Win.ScreenToClient(Parent,ref pt);
         Win.SetWindowPos(Handle,IntPtr.Zero,pt.X,pt.Y,0,0,0x11);
     }
-    internal void Paint() {
-        if(!Enabled||Handle==IntPtr.Zero||!Win.IsWindow(Handle)||surface==null)return;
+    void RenderArtwork(){
         // Composite directly onto the window's reusable backing bitmap.
         if(dock)strip.Prepare(surface,s,view,scale);
         else{
             DateTime now=DateTime.Now;
-            if(moon)MoonCard.Draw(surface,s.Light,now,scale);
+            if(moon)MoonCard.Draw(surface,s.Palette,now,scale);
             else Art.DrawWidget(surface,false,s,app.Meter,now,scale,hover,view);
             drawnMinute=Desk.ClockMinute(now);
             drawnCalendar=s.Calendar;drawnMeters=s.Meters;
             drawnCpu=app.Meter.Cpu;drawnRam=app.Meter.Ram;
         }
-        drawnLight=s.Light;
+        drawnTheme=s.Theme;
+    }
+    internal void Paint() {
+        if(!Enabled||Handle==IntPtr.Zero||!Win.IsWindow(Handle)||surface==null)return;
+        RenderArtwork();
         Present();
     }
     void Present() {
@@ -151,17 +170,19 @@ internal sealed class Layer : NativeWindow, IDisposable {
         if(!composited||!wasComposited)DrawInput();
     }
     void DrawInput(){
-        if(surface==null||Handle==IntPtr.Zero||!Win.IsWindow(Handle))return;
+        if(surface==null||Handle==IntPtr.Zero||!Win.IsWindow(Handle)||currentSize.Width<=0||currentSize.Height<=0)return;
         var box=shape.Bounds;
         int pad=composited?2:0;
         if(box.Width<=pad*2||box.Height<=pad*2)return;
-        using(var g=Graphics.FromHwnd(Handle))
+        using(var back=new Bitmap(currentSize.Width,currentSize.Height,System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+        using(var buf=Graphics.FromImage(back))
         using(var core=Art.Round(box.X+pad,box.Y+pad,box.Width-2*pad,box.Height-2*pad,Math.Max(0,shape.Diameter*.5f-pad))){
-            g.Clear(Color.Black);
+            buf.Clear(Color.Black);
             // A solid hit area avoids click-through holes in black icons.
-            // Only redraw it at layout/WM_PAINT, never on each animation tick.
-            if(composited)g.FillPath(Art.Tools.Brush(Art.C(0x29233E)),core);
-            else{g.SetClip(core);g.DrawImageUnscaled(surface,0,0);}
+            // Blit from an offscreen buffer so WM_PAINT/resize never flashes black.
+            if(composited)buf.FillPath(Art.Tools.Brush(moon?s.Palette.MoonBase:s.Palette.Base),core);
+            else{buf.SetClip(core);buf.DrawImage(surface,0,0,currentSize.Width,currentSize.Height);}
+            using(var g=Graphics.FromHwnd(Handle))g.DrawImage(back,0,0,currentSize.Width,currentSize.Height);
         }
     }
     int Hit(Point screen) {

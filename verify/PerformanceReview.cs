@@ -130,7 +130,7 @@ internal static class PerformanceReview {
                 var s=d.Prefs;
                 s.Links.Clear();s.Links.AddRange(p.Links);s.DockLabels=p.DockLabels;
                 s.ClockZoom=p.ClockZoom;s.DockZoom=p.DockZoom;s.MoonZoom=p.MoonZoom;
-                s.Island=false;s.Meters=p.Meters;s.Light=p.Light;
+                s.Island=false;s.Meters=p.Meters;s.Theme=p.Theme;
                 var display=DisplayArea.Primary;
                 Console.WriteLine("DPI="+display.Dpi+" shortcuts="+s.Links.Count);
                 if(!pixels){
@@ -140,15 +140,15 @@ internal static class PerformanceReview {
                 }else{
                     using(var bmp=new Bitmap(534,342,PixelFormat.Format32bppPArgb))
                     using(var hash=SHA256.Create()){
-                        foreach(bool light in new[]{true,false}){
-                            MoonCard.Draw(bmp,light,new DateTime(2026,12,31,8,0,0,DateTimeKind.Utc),1.5f);Digest(hash,bmp);
+                        foreach(var theme in new[]{CardTheme.Snow,CardTheme.Dusk}){
+                            MoonCard.Draw(bmp,CardPalette.For(theme),new DateTime(2026,12,31,8,0,0,DateTimeKind.Utc),1.5f);Digest(hash,bmp);
                         }
                         Report("moon",hash);
                     }
                 }
                 Dock(s,display.Dpi/96f*s.DockZoom/100f,2000,pixels);
                 Dock(s,1.75f,1100,pixels);
-                s.DockLabels=false;s.Light=!s.Light;
+                s.DockLabels=false;s.Theme=s.Palette.Light?CardTheme.Dusk:CardTheme.Snow;
                 Dock(s,.875f,660,pixels);
                 if(pixels){Dock(s,.45f,550,true);Dock(s,2.15f,1250,true);}
             }

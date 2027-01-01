@@ -147,6 +147,59 @@ internal static class Tests {
         Require(queue.Flush(true)&&saved==prefs.Serialize()&&attempts==4,"one final retry on exit");
         Require(queue.Flush(true)&&attempts==4,"idempotent exit");
     }
+    static void CheckUpdates(){
+        var p=new Preferences();
+        long now=DateTime.UtcNow.Ticks;
+        Require(!p.AutoCheck&&!Updates.Due(p,now),"no update network on a new installation");
+        p.AutoCheck=true;
+        Require(Updates.Due(p,now),"opt in to daily checks");
+        p.UpdateChecked=now;
+        Require(!Updates.Due(p,now+TimeSpan.TicksPerDay-1)&&Updates.Due(p,now+TimeSpan.TicksPerDay),"daily update check");
+        p.AutoCheck=false;p.SkippedUpdate="1.2.3";
+        Require(!Updates.Due(p,now+TimeSpan.TicksPerDay),"opt out of updates");
+        string ini=Path.Combine(Dir,"update-"+Guid.NewGuid().ToString("N")+".ini");
+        try{
+            Require(p.Save(ini)&&Preferences.Load(ini).Serialize()==p.Serialize(),"update preferences round trip");
+        }finally{if(File.Exists(ini))File.Delete(ini);}
+        Require(UpdateRelease.ValidVersion("12.1.10")&&!UpdateRelease.ValidVersion("1.2.3-beta")&&
+            !UpdateRelease.ValidVersion("../1.0.0")&&!UpdateRelease.ValidVersion("1.0.0.0"),"stable versions only");
+        Require(UpdateFeed.Allowed(new Uri("https://release-assets.githubusercontent.com/x"))&&
+            !UpdateFeed.Allowed(new Uri("http://github.com/x"))&&!UpdateFeed.Allowed(new Uri("https://github.com.example.org/x"))&&
+            !UpdateFeed.Allowed(new Uri("https://github.com:444/x")),"only GitHub HTTPS redirects");
+        var token=System.Threading.CancellationToken.None;
+        var bytes=new byte[66001];int percent=-1;
+        using(var input=new MemoryStream(bytes))
+        using(var output=new MemoryStream()){
+            UpdateFeed.Copy(input,output,bytes.Length,n=>percent=n,token);
+            Require(output.Length==bytes.Length&&percent==100,"complete update download");
+            foreach(int expected in new[]{0,bytes.Length-1,bytes.Length+1}){
+                input.Position=0;bool failed=false;
+                try{UpdateFeed.Copy(input,Stream.Null,expected,null,token);}catch(InvalidDataException){failed=true;}
+                Require(failed,"reject oversized or short response");
+            }
+            input.Position=0;bool canceled=false;
+            using(var stop=new System.Threading.CancellationTokenSource()){
+                try{UpdateFeed.Copy(input,Stream.Null,bytes.Length,n=>stop.Cancel(),stop.Token);}
+                catch(OperationCanceledException){canceled=true;}
+            }
+            Require(canceled&&input.Position<bytes.Length,"cancel during download");
+        }
+        using(var rsa=new System.Security.Cryptography.RSACryptoServiceProvider(2048)){
+            rsa.PersistKeyInCsp=false;
+            var text=Encoding.UTF8.GetBytes("Kitewisp/windows-x64/1\n"+Brand.Version+"\n12\n"+new string('a',64)+"\n更新内容");
+            var sig=rsa.SignData(text,"SHA256");
+            byte[] data=new byte[sig.Length+text.Length];
+            sig.CopyTo(data,0);text.CopyTo(data,sig.Length);
+            var item=UpdateRelease.Verify(data,rsa);
+            Require(!item.Newer&&item.Notes=="更新内容","same version not installed");
+            bool rejected=false;
+            try{item.Validate(System.Windows.Forms.Application.ExecutablePath);}catch(InvalidDataException){rejected=true;}
+            Require(rejected,"reject file mismatch");
+            data[data.Length-1]^=1;rejected=false;
+            try{UpdateRelease.Verify(data,rsa);}catch(InvalidDataException){rejected=true;}
+            Require(rejected,"reject tampered manifest");
+        }
+    }
     static void CheckDesktopStartup(){
         var test=new TestDesktop();
         WallpaperTarget view;
@@ -183,18 +236,22 @@ internal static class Tests {
         }
         Require(partial>=shape.Diameter/2,"card has subpixel corner coverage");
     }
+    static string ThemeSuffix(CardTheme theme){
+        if(theme==CardTheme.Dusk)return "";
+        return theme==CardTheme.Snow?"-light":"-"+theme.ToString().ToLowerInvariant();
+    }
     static void CheckCardEdges(){
         var prefs=new Preferences{Meters=false};
         var time=new DateTime(2026,12,28,20,16,0);
         using(var dock=new DockView()){
             dock.Layout(prefs,1240,0);
             foreach(float scale in new[]{.7f,1f,1.125f,1.25f,1.5f,1.875f,2.25f}){
-                foreach(bool light in new[]{false,true}){
-                    prefs.Light=light;
+                foreach(CardTheme theme in Enum.GetValues(typeof(CardTheme))){
+                    prefs.Theme=theme;
                     using(var card=Art.Widget(false,prefs,new Meter(),time,scale,-1,null)){
                         var shape=new CardShape(card.Size,scale,false);
                         CheckRoundedEdges(card,shape);
-                        MoonCard.Draw(card,light,time,scale);
+                        MoonCard.Draw(card,prefs.Palette,time,scale);
                         CheckRoundedEdges(card,shape);
                         Art.DrawWidget(card,false,prefs,new Meter(),time,scale,0,null);
                         CheckRoundedEdges(card,shape);
@@ -246,20 +303,49 @@ internal static class Tests {
         for(int n=0;n<12;n++)b.Advance(.01);
         Require(Math.Abs(a.Value-b.Value)<.00001,"elapsed time motion invariant");
     }
+    static void CheckRestoredIcon(){
+        string path=Path.Combine(Dir,"restored-"+Guid.NewGuid().ToString("N")+".ico");
+        var p=new Preferences();
+        p.Links.Clear();p.Links.Add(path);p.Links.Add("@explorer");
+        bool created=false;
+        try{
+            using(var view=new DockView())
+            using(var renderer=new DockRenderer()){
+                view.Layout(p,1200,0);
+                using(var first=new Bitmap(view.Page.Width+24,view.Page.Height+24,PixelFormat.Format32bppPArgb))
+                    renderer.Prepare(first,p,view,1);
+                using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write)){
+                    created=true;SystemIcons.Information.Save(file);
+                }
+                p.Links.RemoveAt(1);view.Layout(p,1200,0);
+                using(var icon=view.ReadIcon(0))Require(icon!=null,"restored icon is readable");
+                using(var output=new Bitmap(view.Page.Width+24,view.Page.Height+24,PixelFormat.Format32bppPArgb)){
+                    // Same-brightness changes must invalidate the plate too.
+                    foreach(var theme in new[]{CardTheme.Dusk,CardTheme.Ocean,CardTheme.Snow,CardTheme.Celadon}){
+                        p.Theme=theme;renderer.Prepare(output,p,view,1);
+                        using(var fresh=Art.Widget(true,p,null,DateTime.Now,1,-1,view))
+                            for(int y=12;y<output.Height-12;y+=3)for(int x=12;x<output.Width-12;x+=3)
+                                Require(output.GetPixel(x,y)==fresh.GetPixel(x,y),"restored icon and theme match a fresh dock");
+                    }
+                }
+            }
+        }finally{if(created)File.Delete(path);}
+    }
     static void CheckDock(Desk desk){
+        CheckRestoredIcon();
         var cfg=desk.Prefs;
         Require(cfg.Links.Count==5&&cfg.DockLabels,"stock icons");
         using(var view=new DockView()){
             view.Layout(cfg,1450,0);
             using(var icon=view.ReadIcon(0))Require(icon!=null&&icon.Width>=48&&icon.PixelFormat==PixelFormat.Format32bppArgb,"shell explorer straight-alpha icon");
             CheckDockMotion(view,cfg);
-            for(int i=0;i<2;i++){
-                cfg.Light=i==1;
+            foreach(CardTheme theme in Enum.GetValues(typeof(CardTheme))){
+                cfg.Theme=theme;
                 using(var b=Art.Widget(true,cfg,desk.Meter,DateTime.Now,1.5f,-1,view))
-                    b.Save(Path.Combine(Dir,i==0?"dock.png":"dock-light.png"),ImageFormat.Png);
+                    b.Save(Path.Combine(Dir,"dock"+ThemeSuffix(theme)+".png"),ImageFormat.Png);
             }
         }
-        cfg.Light=false;
+        cfg.Theme=CardTheme.Dusk;
         var test=new Preferences();
         string file=Path.Combine(Dir,"dock-"+Guid.NewGuid().ToString("N")+".ini");
         try{
@@ -412,15 +498,15 @@ internal static class Tests {
         Require(pos.Y==ideal.Y&&!obstacle.IntersectsWith(new Rectangle(pos,size))&&area.Contains(new Rectangle(pos,size)),"avoid icon columns");
         var right=WidgetPlacement.AutoPlace(area,size,new Point(1080,90),true,new[]{new Rectangle(1350,30,80,240)});
         Require(right.Y==90&&right.X+size.Width<=1350,"mirrored auto placement");
-        foreach(bool light in new[]{false,true}){
+        foreach(CardTheme theme in Enum.GetValues(typeof(CardTheme))){
             using(var b=new Bitmap(534,342,PixelFormat.Format32bppPArgb)){
-                MoonCard.Draw(b,light,DateTime.Now,1.5f);
+                MoonCard.Draw(b,CardPalette.For(theme),DateTime.Now,1.5f);
                 Require(b.GetPixel(0,0).A==0&&b.GetPixel(150,130).A>200,"moon bounds");
-                b.Save(Path.Combine(Dir,light?"moon-light.png":"moon.png"),ImageFormat.Png);
+                b.Save(Path.Combine(Dir,"moon"+ThemeSuffix(theme)+".png"),ImageFormat.Png);
             }
         }
         using(var b=new Bitmap(356,228,PixelFormat.Format32bppPArgb)){
-            for(int i=0;i<31;i++)MoonCard.Draw(b,false,newMoon.AddDays(i),1);
+            for(int i=0;i<31;i++)MoonCard.Draw(b,CardPalette.For(CardTheme.Dusk),newMoon.AddDays(i),1);
         }
     }
 
@@ -566,19 +652,33 @@ internal static class Tests {
             Require(prefs.Save(file),"save transparency");
             var restored=Preferences.Load(file);
             Require(restored.Serialize()==prefs.Serialize(),"independent transparency round trip");
-            restored.Light=true;restored.ResetLayout();
+            foreach(var theme in new[]{CardTheme.Ocean,CardTheme.Celadon,CardTheme.Snow,CardTheme.Dusk}){
+                panel.TestClick(426+62*(int)theme,456);
+                Require(prefs.Theme==theme&&prefs.Save(file),"choose and save card theme");
+                var saved=Preferences.Load(file);
+                saved.ResetLayout();
+                Require(saved.Theme==theme&&saved.AlphaFor(Widget.Clock)==prefs.AlphaFor(Widget.Clock)&&
+                    saved.AlphaFor(Widget.Moon)==77&&saved.AlphaFor(Widget.Dock)==153,"theme and overrides survive reload and layout reset");
+            }
+            restored.Theme=CardTheme.Snow;restored.ResetLayout();
             Require(restored.AlphaFor(Widget.Clock)==prefs.AlphaFor(Widget.Clock)&&restored.AlphaFor(Widget.Dock)==153,"explicit transparency independent of layout and theme");
             panel.TestClick(239,432);
             Require(prefs.AlphaFor(Widget.Moon)==230&&prefs.AlphaFor(Widget.Dock)==153,"reset one percentage only");
             panel.TestClick(213,366);
             Require(before==prefs.Serialize(),"reset all transparency without changing layout");
+            File.WriteAllText(file,"card.theme=Ocean\nlight=1\n",Encoding.UTF8);
+            Require(Preferences.Load(file).Theme==CardTheme.Ocean,"named theme wins over legacy flag in either order");
+            File.WriteAllText(file,"light=1\ncard.theme=999\n",Encoding.UTF8);
+            Require(Preferences.Load(file).Theme==CardTheme.Snow,"unknown theme uses legacy setting");
+            File.WriteAllText(file,"light=0\n",Encoding.UTF8);
+            Require(Preferences.Load(file).Theme==CardTheme.Dusk&&!Preferences.Load(file).AutoCheck,"legacy dark and no automatic update checks");
             File.WriteAllText(file,"clock.transparency=100\nmoon.transparency=99\ndock.transparency=100\n",Encoding.UTF8);
             var legacy=Preferences.Load(file);
             Require(legacy.TransparencyFor(Widget.Clock)==70&&legacy.TransparencyFor(Widget.Moon)==70&&legacy.TransparencyFor(Widget.Dock)==40,"old invisible widgets recover automatically");
             Require(legacy.Serialize().Contains("dock.transparency=40"),"normalize old dock settings on next save");
             File.WriteAllText(file,"light=1\nclock.transparency=-1\nmoon.transparency=101\ndock.transparency=x\n",Encoding.UTF8);
             var defaults=Preferences.Load(file);
-            Require(defaults.AlphaFor(Widget.Clock)==243&&defaults.AlphaFor(Widget.Moon)==243&&defaults.AlphaFor(Widget.Dock)==250,"ignore invalid values and inherit light theme");
+            Require(defaults.Theme==CardTheme.Snow&&defaults.AlphaFor(Widget.Clock)==243&&defaults.AlphaFor(Widget.Moon)==243&&defaults.AlphaFor(Widget.Dock)==250,"ignore invalid values and inherit light theme");
         }finally{if(File.Exists(file))File.Delete(file);}
     }
 
@@ -831,7 +931,7 @@ internal static class Tests {
             "embedded GNU GPL v3 license");
         Require(System.Windows.Forms.Application.ProductVersion==Brand.Version,"product version");
         CheckScene();CheckMissingWallpaper();
-        CheckDesktopStartup();CheckDisplays();CheckCardEdges();CheckMoon();CheckIconSession();CheckSaveQueue();CheckDrawingLifetime();
+        CheckUpdates();CheckDesktopStartup();CheckDisplays();CheckCardEdges();CheckMoon();CheckIconSession();CheckSaveQueue();CheckDrawingLifetime();
         var noon=new DateTime(2026,12,27,12,35,0);
         Require(Desk.ClockMinute(noon)==Desk.ClockMinute(noon.AddSeconds(59)),"no redundant clock refresh");
         Require(Desk.ClockMinute(noon)!=Desk.ClockMinute(noon.AddHours(1))&&
@@ -890,6 +990,18 @@ internal static class Tests {
                 Require(desk.Options==window,"reuse existing settings form");
                 using(var output=new Bitmap(window.Width,window.Height)){
                     window.DrawToBitmap(output,new Rectangle(Point.Empty,output.Size));
+                    window.TestClick(422,33);
+                    var updates=desk.Updates.Window;
+                    Require(updates!=null&&!desk.Updates.Busy,"update entry with no check-mode network");
+                    using(var preview=new Bitmap(updates.Width,updates.Height)){
+                        updates.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
+                        preview.Save(Path.Combine(Dir,"updates.png"),ImageFormat.Png);
+                        updates.TestClick(442,320);
+                        Require(prefs.AutoCheck,"enable daily checks");
+                        updates.TestClick(442,320);
+                        Require(!prefs.AutoCheck,"disable daily checks");
+                    }
+                    updates.Close();
                     window.TestClick(258,33);
                     var about=desk.About;
                     Require(about!=null&&about.Text=="关于 "+Brand.Name,"settings version opens About");
@@ -926,12 +1038,12 @@ internal static class Tests {
             CheckDock(desk);
             CheckLibrary(desk);
             var m=new Meter {Cpu=13,Ram=47};
-            for(int i=0;i<2;i++){
-                prefs.Light=i==1;
+            foreach(CardTheme theme in Enum.GetValues(typeof(CardTheme))){
+                prefs.Theme=theme;
                 using(var b=Art.Widget(false,prefs,m,DateTime.Now,1.25f,-1,null)) {
                     Require(b.GetPixel(0,0).A==0,"transparent edge");
                     Require(b.GetPixel(60,60).A>190,"card content");
-                    b.Save(Path.Combine(Dir,i==0?"clock.png":"light.png"),ImageFormat.Png);
+                    b.Save(Path.Combine(Dir,theme==CardTheme.Snow?"light.png":"clock"+ThemeSuffix(theme)+".png"),ImageFormat.Png);
                 }
             }
             for(int i=0;i<50;i++){
@@ -940,13 +1052,14 @@ internal static class Tests {
                     Require(b.Width>0,"render");
             }
             File.WriteAllText(Path.Combine(Dir,"checks.txt"),
+                "Passed: update settings, opt out, daily throttle, stable versions, HTTPS redirects, bounded transfer, cancellation, signed manifest and tampering.\r\n"+
                 "Passed: "+Brand.Name+" "+Brand.Version+" "+Brand.License+" embedded license.\r\n"+
                 "Passed: isolated test scene, first launch without auto-selection, missing wallpaper startup, disabled notices and preference retention.\r\n"+
                 "Passed: Kitewisp product, main window, settings version link, About, wallpaper gallery and startup shortcut.\r\n"+
                 "Passed: reuse active gallery covers, bounded off-page previews, release on idle, explicit refresh.\r\n"+
                 "Passed: initial Shift+Tab selects the last control, consecutive reverse navigation with Enter and Space.\r\n"+
                 "Passed: pending wallpaper search blocks stale selection, keyboard picker paging, focus timer completion at pause boundary.\r\n"+
-                "Passed: independent clock, moon and dock opacity sliders, preview-only drag, single and group reset, persistence, untouched island, clock, moon and dock antialiased corners in two themes at seven scales, adaptive widget layout at 54 sizes and DPI combinations, monitor scope and reset, negative display origins, bounded reusable fonts, idle scene expiry, dock reuse, native process counters, streamed masks, debounced config writes and failure backoff, dock hover, rebound, reversal, stationary labels, idle, moon phases, lunar leap month, icon avoidance, clock and moon toggles, always-visible dock, independent scaling of four widgets, desktop island placement and clipping, animation, focus timer, media buttons and timeline, legacy zoom and individual resets, seven wallpaper filters, dock legacy import (103), ordering and label visibility after load, multi-selection and deduplication, page hit tests up to 500 items at five widths, both icon layouts, non-moving drops, isolated login shortcut, reset independence, power priority, separate settings window, gear and layout, temporary icons and restoration on exit, 15 rule choices, local scene, masks, alpha, 50 redraws.\r\n",Encoding.UTF8);
+                "Passed: independent clock, moon and dock opacity sliders, preview-only drag, single and group reset, persistence, untouched island, clock, moon and dock antialiased corners in four themes at seven scales, legacy theme migration, restored shortcut icon after removal, adaptive widget layout at 54 sizes and DPI combinations, monitor scope and reset, negative display origins, bounded reusable fonts, idle scene expiry, dock reuse, native process counters, streamed masks, debounced config writes and failure backoff, dock hover, rebound, reversal, stationary labels, idle, moon phases, lunar leap month, icon avoidance, clock and moon toggles, always-visible dock, independent scaling of four widgets, desktop island placement and clipping, animation, focus timer, media buttons and timeline, legacy zoom and individual resets, seven wallpaper filters, dock legacy import (103), ordering and label visibility after load, multi-selection and deduplication, page hit tests up to 500 items at five widths, both icon layouts, non-moving drops, isolated login shortcut, reset independence, power priority, separate settings window, gear and layout, temporary icons and restoration on exit, 15 rule choices, local scene, masks, alpha, 50 redraws.\r\n",Encoding.UTF8);
         }
     }
 }

@@ -54,9 +54,12 @@ internal sealed class Island : NativeWindow,IDisposable {
         var slot=plan[Widget.Island];
         scale=slot.Scale;
         var size=slot.Box.Size;
-        if(surface==null||bitmap.Size!=size||!Win.IsWindow(surface.Handle)){
+        if(surface==null||!Win.IsWindow(surface.Handle)){
             if(surface!=null)surface.Dispose();
             surface=new WidgetSurface(Handle,size);
+            clip=Rectangle.Empty;
+        }else if(bitmap.Size!=size){
+            surface.Resize(size);
             clip=Rectangle.Empty;
         }
         Move(slot.Box.Location,true);

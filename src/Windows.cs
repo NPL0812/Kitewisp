@@ -99,11 +99,11 @@ internal static class Win {
         if(!SetLayeredWindowAttributes(hwnd,0,opacity??255,opacity.HasValue?3u:1u))
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
-    internal static void ClipRound(IntPtr hwnd,Rectangle bounds,int diameter){
+    internal static void ClipRound(IntPtr hwnd,Rectangle bounds,int diameter,bool redraw=true){
         IntPtr clip=CreateRoundRectRgn(bounds.Left,bounds.Top,bounds.Right+1,bounds.Bottom+1,diameter,diameter);
         if(clip==IntPtr.Zero)throw new InvalidOperationException("无法创建桌面组件圆角区域。");
         // Ownership transfers to Windows on success.
-        if(SetWindowRgn(hwnd,clip,true)==0){
+        if(SetWindowRgn(hwnd,clip,redraw)==0){
             int code=Marshal.GetLastWin32Error();
             DeleteObject(clip);
             throw new Win32Exception(code);

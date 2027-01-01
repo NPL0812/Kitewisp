@@ -74,17 +74,17 @@ internal static class MoonCard {
         }
         g.Restore(state);
     }
-    static void Sky(Graphics g,bool light){
+    static void Sky(Graphics g,CardPalette palette){
+        bool light=palette.Light;
         using(var b=new LinearGradientBrush(new Point(0,0),new Point(0,Height),Color.White,Color.Black)){
             var blend=new ColorBlend(5);
             blend.Positions=new[]{0f,.36f,.64f,.84f,1f};
-            blend.Colors=light?new[]{C(0xC6C9F9),C(0xE7E4FF),C(0xFBEEFF),C(0xFFDAD8),C(0xB6B9F0)}:
-                new[]{C(0x201D40),C(0x2C2852),C(0x494074),C(0xA784BD),C(0x704F9D)};
+            blend.Colors=palette.Sky;
             b.InterpolationColors=blend;
             g.FillRectangle(b,0,0,Width,Height);
         }
         var random=new Random(2811);
-        Color star=light?C(0x6051B6):C(0xE0E6FF);
+        Color star=palette.Star;
         for(int i=0;i<127;i++){
             float x=random.Next(Width),y=random.Next(166);
             if(x>166&&x<306&&y>27&&y<126)continue;
@@ -106,18 +106,19 @@ internal static class MoonCard {
         using(var pen=new Pen(tail,1.1f))g.DrawLine(pen,202,6,165,28);
         Dot(g,165,28,1.25f,star);
     }
-    static void Disc(Graphics g,MoonPhase phase,bool light){
+    static void Disc(Graphics g,MoonPhase phase,CardPalette palette){
+        bool light=palette.Light;
         const float r=49;
         var state=g.Save();g.TranslateTransform(87,81);
-        Glow(g,0,0,87,A((int)(55+phase.Fraction*110),light?Color.White:C(0xBDBAFF)));
-        using(var orbit=new Pen(A(95,light?C(0x7664B8):C(0xE9DAFF)),.7f)){
+        Glow(g,0,0,87,A((int)(55+phase.Fraction*110),palette.Glow));
+        using(var orbit=new Pen(A(95,palette.Orbit),.7f)){
             g.DrawArc(orbit,-58,-58,116,116,204,100);
             orbit.DashPattern=new[]{2f,4f};g.DrawArc(orbit,-58,-58,116,116,14,126);
         }
-        Dot(g,-53,-24,2,light?C(0x8573B5):C(0xFFDFB1));
-        Dot(g,56,15,1.9f,light?C(0x8573B5):C(0xCAEDFF));
+        Dot(g,-53,-24,2,light?palette.OrbitDot:C(0xFFDFB1));
+        Dot(g,56,15,1.9f,light?palette.OrbitDot:C(0xCAEDFF));
         g.RotateTransform(-14);
-        var shade=light?C(0x817BBC):C(0x353159);
+        var shade=palette.Shade;
         Dot(g,0,0,r,shade);
         // Orthographic projection of the lit hemisphere. Mirror the limb
         // after full moon so waxing light is on the right and waning on the left.
@@ -131,10 +132,10 @@ internal static class MoonCard {
         }
         using(var face=new GraphicsPath()){
             face.AddPolygon(limb);
-            using(var b=new LinearGradientBrush(new Point(-28,-45),new Point(30,44),C(0xFFFAE8),light?C(0xFFF2CF):C(0xD0D6FF)))
+            using(var b=new LinearGradientBrush(new Point(-28,-45),new Point(30,44),C(0xFFFAE8),palette.MoonEnd))
                 g.FillPath(b,face);
             var clip=g.Save();g.SetClip(face,CombineMode.Intersect);
-            var maria=light?C(0xC39672):C(0x847BB9);
+            var maria=palette.Maria;
             // A handful of lunar seas and small craters, stable across phases.
             foreach(var spot in new[]{new Point(-19,-18),new Point(-27,-5),new Point(-11,-13),new Point(10,-19),new Point(19,-10),new Point(26,4),new Point(-25,12)}){
                 Dot(g,spot.X,spot.Y,spot.X<0?11:8,A(25,maria));
@@ -168,11 +169,11 @@ internal static class MoonCard {
             g.FillPolygon(brush,points);
         }
     }
-    static void Landscape(Graphics g,bool light){
-        Ridge(g,light?C(0xC2B8E8):C(0x74649C),131,142,139,154,148,158,142,136,148,152,145,157,141,129,140,132,122);
-        Ridge(g,light?C(0xA59CD6):C(0x50457C),145,154,160,154,165,171,160,152,163,167,161,151,157,149,151,139,132);
-        Ridge(g,light?C(0x847FC0):C(0x393466),158,165,167,178,182,175,168,174,177,172,162,159,161,150,153);
-        var near=light?C(0x575589):C(0x211F42);
+    static void Landscape(Graphics g,Color[] ridges){
+        Ridge(g,ridges[0],131,142,139,154,148,158,142,136,148,152,145,157,141,129,140,132,122);
+        Ridge(g,ridges[1],145,154,160,154,165,171,160,152,163,167,161,151,157,149,151,139,132);
+        Ridge(g,ridges[2],158,165,167,178,182,175,168,174,177,172,162,159,161,150,153);
+        var near=ridges[3];
         Ridge(g,near,166,175,180,188,192,194,192,189,186,179,173,170,168,160,154);
         var random=new Random(606);
         var points=new PointF[4];
@@ -196,15 +197,15 @@ internal static class MoonCard {
             g.DrawBezier(smoke,229,153,219,148,240,145,230,139);
         for(int i=0;i<12;i++)Dot(g,random.Next(75,195),random.Next(171,192),.8f,A(173,C(0xFFE1A7)));
     }
-    internal static void Draw(Bitmap surface,bool light,DateTime now,float scale){
+    internal static void Draw(Bitmap surface,CardPalette palette,DateTime now,float scale){
         var phase=MoonPhase.At(now);
         var outline=new CardShape(surface.Size,scale,false);
         using(var g=Graphics.FromImage(surface)){
-            outline.Begin(g,light?C(0xE7E4FF):C(0x29233E));
+            outline.Begin(g,palette.MoonBase);
             Art.Quality(g);g.ScaleTransform(scale,scale);g.TranslateTransform(Art.Margin,Art.Margin);
             using(var frame=Art.Round(0,0,Width,Height,27)){
-                Sky(g,light);Disc(g,phase,light);Landscape(g,light);
-                Color ink=light?C(0x38325F):C(0xFFFDF9),dim=light?C(0x554D81):C(0xDDD9FE);
+                Sky(g,palette);Disc(g,phase,palette);Landscape(g,palette.Ridges);
+                Color ink=palette.MoonInk,dim=palette.MoonDim;
                 Art.CardText(g,scale,MoonPhase.DateLabel(now),159,36,153,24,13,dim,false,1);
                 Art.CardText(g,scale,phase.Name,156,55,159,52,31,ink,true,1);
                 Art.CardText(g,scale,"亮面约占 "+Math.Round(phase.Fraction*100)+"%",156,103,159,24,13,dim,false,1);

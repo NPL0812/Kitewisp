@@ -65,6 +65,7 @@ internal sealed class Desk : ApplicationContext {
     readonly bool trial;
     readonly EventWaitHandle showRequest;
     Panel panel;
+    internal readonly Updates Updates;
     internal AboutWindow About {get;private set;}
     internal SettingsWindow Options {get;private set;}
     readonly DesktopIcons desktopIcons;
@@ -85,6 +86,7 @@ internal sealed class Desk : ApplicationContext {
         desktopIcons=checking?testIcons:trial?null:new DesktopIcons();
         showRequest=signal;
         Prefs=(trial||mode=="--check")?new Preferences():Preferences.Load();
+        Updates=new Updates(this,checking||trial);
         Wall=new Wallpaper(Library.Resolve(Prefs.WallpaperKey));
         Policy=new PlaybackController(Prefs,Wall);
         clock=new Layer(this,Widget.Clock);moon=new Layer(this,Widget.Moon);bar=new Layer(this,Widget.Dock);
@@ -160,6 +162,7 @@ internal sealed class Desk : ApplicationContext {
         if(showRequest!=null&&showRequest.WaitOne(0))ShowPanel();
         // Explorer may finish populating desktop icons after the first layout.
         if(ticks==10&&!trial&&host!=IntPtr.Zero&&Win.IsWindow(host))RepositionMoon();
+        if(!trial&&ticks%60==0)Updates.Tick();
         if(ticks%15==0){
             int now=Environment.TickCount;
             Art.Trim(now);Library.TrimSceneInfo(now);
@@ -198,8 +201,8 @@ internal sealed class Desk : ApplicationContext {
                     sheet.TestClick(622,126);
                     sheet.TestClick(622,209);
                     sheet.TestClick(567,266);
-                    sheet.TestClick(604,456);
-                    if(!Prefs.Clock||!Prefs.Moon||!Prefs.Light||Prefs.DockZoom!=110||Prefs.ClockZoom!=100)throw new Exception("toggle failed");
+                    sheet.TestClick(490,456);
+                    if(!Prefs.Clock||!Prefs.Moon||Prefs.Theme!=CardTheme.Snow||Prefs.DockZoom!=110||Prefs.ClockZoom!=100)throw new Exception("toggle failed");
                     Tests.Report("dock only",State());
                     sheet.TestClick(470,126);
                     sheet.TestClick(567,209);
@@ -209,11 +212,11 @@ internal sealed class Desk : ApplicationContext {
                     sheet.TestClick(519,126);
                     if(Prefs.ClockZoom!=100||Prefs.DockZoom!=110||Prefs.MoonZoom!=110)throw new Exception("single reset failed");
                     sheet.TestClick(517,33);
-                    if(!Prefs.Light||Prefs.ClockZoom!=100||Prefs.DockZoom!=100||Prefs.MoonZoom!=100)throw new Exception("reset failed");
+                    if(Prefs.Theme!=CardTheme.Snow||Prefs.ClockZoom!=100||Prefs.DockZoom!=100||Prefs.MoonZoom!=100)throw new Exception("reset failed");
                 }
             }
-            if(ticks==8){Prefs.Light=true;Prefs.ClockZoom=80;RefreshLayout();Tests.Report("resize",State());}
-            if(ticks==10){Prefs.Light=false;Prefs.ClockZoom=100;RefreshLayout();}
+            if(ticks==8){Prefs.Theme=CardTheme.Snow;Prefs.ClockZoom=80;RefreshLayout();Tests.Report("resize",State());}
+            if(ticks==10){Prefs.Theme=CardTheme.Dusk;Prefs.ClockZoom=100;RefreshLayout();}
             if(ticks>=15){Tests.Report("done",State());Exit();}
         }
     }
@@ -313,10 +316,20 @@ internal sealed class Desk : ApplicationContext {
         gallery.Show();
         gallery.Activate();
     }
+    internal void RefreshUpdateBadge(){
+        if(panel!=null&&!panel.IsDisposed)panel.Invalidate();
+        if(Options!=null&&!Options.IsDisposed)Options.Invalidate();
+    }
+    internal void StartUpdate(UpdateStage stage){
+        if(closed||checking||trial||pending!=null||choosing||(gallery!=null&&gallery.Busy))
+            throw new InvalidDataException("请先完成当前操作，再更新程序。");
+        if(!saves.Flush(true))throw new InvalidDataException("无法保存设置，已取消更新。");
+        stage.Begin(ReadIcons()==IconState.Hidden);
+    }
     internal void ShowAbout(){
         if(closed)return;
         if(About==null||About.IsDisposed){
-            About=new AboutWindow(Logo);
+            About=new AboutWindow(Logo,Updates.Open);
             About.FormClosed+=delegate{About=null;};
         }
         if(checking)return;
@@ -536,7 +549,7 @@ internal sealed class Desk : ApplicationContext {
     internal void Exit(){
         if(closed)return;
         if(pending!=null)pending.RequestStop();
-        closed=true;heartbeat.Stop();OnSessionEnding();tray.Visible=false;
+        closed=true;heartbeat.Stop();Updates.Dispose();OnSessionEnding();tray.Visible=false;
         if(About!=null)About.Close();
         if(Options!=null)Options.Dispose();
         if(gallery!=null)gallery.Dispose();
@@ -545,6 +558,7 @@ internal sealed class Desk : ApplicationContext {
     }
     protected override void Dispose(bool disposing) {
         if(disposing){
+            Updates.Dispose();
             if(!closed)OnSessionEnding();else RestoreIcons();
             heartbeat.Dispose();clock.Dispose();moon.Dispose();bar.Dispose();
             if(!closed)island.Dispose();
@@ -569,11 +583,17 @@ internal sealed class Desk : ApplicationContext {
 internal static class Program {
     [STAThread] static int Main(string[] args) {
         string mode=args.Length>0?args[0]:"";
+        bool updated=mode=="--updated",rollback=mode=="--rollback";
+        if(updated||rollback){
+            if(args.Length<2||args.Length>3)return 2;
+            mode="--tray";
+        }
         if(mode=="--settings")mode="--performance";
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try {
+            if(mode=="--apply-update")return UpdateStage.Apply(args);
             if(mode=="--prepare-media")return MediaImport.Prepare(args);
             if(mode=="--wallpaper")return WallpaperHost.MainLoop(args);
             if(mode=="--verify-wall"||mode=="--exit"){
@@ -601,15 +621,26 @@ internal static class Program {
                 using(var app=new Desk(mode,request)){
                     // An in-place upgrade can continue a temporary hide for this
                     // session only. The Windows login shortcut remains --tray.
-                    if(mode=="--tray"&&args.Length==2&&args[1]=="--resume-hidden-icons"&&app.ReadIcons()==IconState.Visible)
+                    bool resume=(updated||rollback)?args.Length==3&&args[2]=="hidden":
+                        mode=="--tray"&&args.Length==2&&args[1]=="--resume-hidden-icons";
+                    if(resume&&app.ReadIcons()==IconState.Visible)
                         app.SetIconsHidden(true);
+                    if(updated||rollback){
+                        EventHandler ready=null;
+                        ready=delegate{
+                            Application.Idle-=ready;
+                            UpdateStage.Started(args[1],updated);
+                            app.Info(updated?"已更新至 "+Brand.Version+"。":"更新未完成，已重新启动原版本。");
+                        };
+                        Application.Idle+=ready;
+                    }
                     Application.Run(app);
                 }
             }
             return 0;
         }catch(Exception e){
             Log.Error(e);
-            if(mode!="--trial"&&mode!="--check"&&mode!="--wallpaper")MessageBox.Show(Brand.Name+" 暂时无法运行。\n"+e.Message,Brand.Name);
+            if(!updated&&mode!="--apply-update"&&mode!="--trial"&&mode!="--check"&&mode!="--wallpaper")MessageBox.Show(Brand.Name+" 暂时无法运行。\n"+e.Message,Brand.Name);
             return 1;
         }
     }

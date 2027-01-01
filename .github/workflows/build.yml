@@ -19,3 +19,6 @@ jobs:
       - name: Build and run desktop self-checks
         shell: powershell
         run: .\build.ps1 -Check
+      - name: Check offline update and rollback
+        shell: powershell
+        run: .\verify\Test-Update.ps1
