@@ -4,13 +4,19 @@
 
 Kitewisp places images, animations and videos behind desktop icons. A clock, moon phase card, shortcut dock and focus timer can run independently on the primary display. Full-screen applications release the wallpaper process by default.
 
+## [⬇️ Download Kitewisp for Windows 11 x64 (portable ZIP)](https://github.com/NPL0812/Kitewisp/releases/download/v1.0.0/Kitewisp-1.0.0-win-x64.zip)
+
+Right-click the downloaded ZIP, select **Extract All** and choose a writable location such as Documents. Open the extracted `Kitewisp` folder and double-click **`Kitewisp.exe`**.
+
+The link above is all you need to run Kitewisp. The green **Code** button’s **Download ZIP** option downloads the source code.
+
 **Contact the author** · [194385352@qq.com](mailto:194385352@qq.com)
 
 ![Kitewisp with an empty wallpaper library and widget controls](docs/Kitewisp.png)
 
 ## Getting started
 
-1. Place `Kitewisp.exe` in a folder you can write to. The interface is in Simplified Chinese. The first launch shows widgets with no wallpaper selected.
+1. The interface is in Simplified Chinese. On first launch, the clock, moon phase and shortcut dock appear on your desktop. Live wallpapers are off by default.
 2. Open **壁纸库** (Wallpaper library) to import a local image, GIF, animated WebP, APNG or video. Double-click a card to apply it. Video support depends on installed Windows codecs.
 3. Use **桌面布局** (Desktop layout) to adjust widgets. The gear opens **设置** (Settings), where you can choose playback rules, displays and optional startup at sign-in. Click the version number for license details.
 4. Closing the window keeps the tray app running. Right-click the paper plane and select **退出 Kitewisp** to quit.
