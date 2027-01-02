@@ -14,6 +14,7 @@ internal static class Brand {
     internal const string Name="Kitewisp";
     internal const string Version="1.0.0";
     internal const string Copyright="Copyright © 2026 NPL0812";
+    internal const string ContactEmail="194385352@qq.com";
     internal const string License="GPL-3.0-only";
     internal const string Ipc=@"Local\Kitewisp.";
     internal const string Prefix=Name+" · ";

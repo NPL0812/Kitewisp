@@ -1020,6 +1020,9 @@ internal static class Tests {
                     window.TestClick(258,33);
                     var about=desk.About;
                     Require(about!=null&&about.Text=="关于 "+Brand.Name,"settings version opens About");
+                    var email=about.Controls["AuthorEmail"] as System.Windows.Forms.LinkLabel;
+                    var copy=about.Controls["CopyEmail"] as System.Windows.Forms.Button;
+                    Require(email!=null&&email.Text==Brand.ContactEmail&&copy!=null&&email.Right<=copy.Left,"author email and copy button");
                     desk.ShowAbout();
                     Require(desk.About==about&&desk.Options==window,"reuse About without closing settings");
                     Require(!prefs.AllDisplays&&window.TestKey(Keys.Shift|Keys.Tab)&&window.TestKey(Keys.Return)&&prefs.AllDisplays,

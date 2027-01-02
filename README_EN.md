@@ -4,6 +4,8 @@
 
 Kitewisp places images, animations and videos behind desktop icons. A clock, moon phase card, shortcut dock and focus timer can run independently on the primary display. Full-screen applications release the wallpaper process by default.
 
+**Contact the author** · [194385352@qq.com](mailto:194385352@qq.com)
+
 ![Kitewisp with an empty wallpaper library and widget controls](docs/Kitewisp.png)
 
 ## Getting started
